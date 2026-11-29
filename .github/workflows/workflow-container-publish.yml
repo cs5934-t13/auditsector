@@ -68,10 +68,8 @@ jobs:
         with:
           image: "services"
           oci: true
-          # Repository root: the Containerfile also copies the shared
-          # `supported_sources.py` that the web tier reads.
-          context: .
-          containerfiles: services/Containerfile
+          context: ./services
+          containerfiles: Containerfile
 
       - name: Buildah Build DB
         id: build-data
