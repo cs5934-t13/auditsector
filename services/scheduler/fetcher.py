@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-import supported_sources
+from services.scheduler import supported_sources
 
 FETCHER_ROOT = Path(__file__).resolve().parents[1] / "fetcher"
 
@@ -90,7 +90,7 @@ def _failure_reason(stderr):
     for line in reversed((stderr or "").splitlines()):
         stripped = line.strip()
         if stripped.startswith(FAILURE_PREFIX):
-            return stripped[len(FAILURE_PREFIX):].strip() or None
+            return stripped[len(FAILURE_PREFIX) :].strip() or None
     return None
 
 
