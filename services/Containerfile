@@ -1,6 +1,8 @@
-FROM ghcr.io/astral-sh/uv:debian-slim
+# uv image ships Python 3.14.10 + a current uv. No exact-patch tag is published,
+# so this pins at the minor level.
+FROM ghcr.io/astral-sh/uv:python3.14-trixie-slim
 COPY ./ /services
-RUN apt-get update 
 WORKDIR /services/fetcher
-RUN uv sync 
-CMD ["uv", "run", "/services/test/test.py"]
+RUN uv sync --locked
+ENV PYTHONPATH=/
+CMD ["uv", "run", "--no-sync", "python", "-m", "services.scheduler"]

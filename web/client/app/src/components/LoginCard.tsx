@@ -9,6 +9,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Link from '@mui/material/Link';
+import RichText from './RichText';
 import SectionPanel from './SectionPanel';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
@@ -24,6 +25,8 @@ interface LoginResponse {
    * table. Anything other than `ADMIN` is treated as `ANALYST`.
    */
   role?: string;
+  /** Present on success. Used to recognise the user's own row in admin views. */
+  user_id?: number;
 }
 
 /**
@@ -82,7 +85,11 @@ export default function LoginCard() {
       // The role decides whether the administrator views render, so it must
       // come from the server rather than defaulting to ANALYST.
       if (response.ok && data.status === LOGIN_SUCCESS_STATUS) {
-        signIn(username, data.role === 'ADMIN' ? 'ADMIN' : 'ANALYST');
+        signIn(
+          username,
+          data.role === 'ADMIN' ? 'ADMIN' : 'ANALYST',
+          typeof data.user_id === 'number' ? data.user_id : null,
+        );
       }
     } catch (err) {
       setError(`Login request failed: ${String(err)}`);
@@ -204,8 +211,8 @@ export default function LoginCard() {
               </DialogContentText>
             </Stack>
           ) : (
-            <DialogContentText id="password-reset-description">
-              {settings.passwordResetMessage}
+            <DialogContentText id="password-reset-description" component="div">
+              <RichText value={settings.passwordResetMessage} />
             </DialogContentText>
           )}
         </DialogContent>

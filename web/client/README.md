@@ -55,7 +55,8 @@ app/
     ├── AppRoutes.tsx       # Route table, RequireAuth / RequireAdmin guards, lazy pages
     ├── routes.ts           # ROUTES paths, shared by nav and route definitions
     ├── api/
-    │   └── settings.ts     # GET/PUT /api/settings client + fallback defaults
+    │   ├── settings.ts     # GET/PUT /api/settings client + fallback defaults
+    │   └── users.ts        # User management client (GET/POST/PUT/DELETE /api/user, /api/profile)
     ├── auth/
     │   └── AuthContext.tsx # Session state (signIn / signOut / useAuth), roles
     ├── content/
@@ -67,7 +68,7 @@ app/
     │   ├── riskActivity.ts # Placeholder risk-per-period series for the homepage chart
     │   ├── riskLevels.ts   # Risk level labels, descriptions, colors
     │   ├── tags.ts         # Seed tag set (open: users can add/remove tags)
-    │   └── users.ts        # Seed rows for the Manage Users screen (client-side only)
+    │   └── navigation.ts   # Public ("About") vs app navigation
     ├── hooks/
     │   └── useAppSettings.tsx # SettingsProvider / useAppSettings
     ├── pages/
@@ -76,16 +77,18 @@ app/
     │   ├── AuditReportsPage.tsx # Signed in: reports + scan frequency form (lazy)
     │   ├── TagsPage.tsx         # Signed in: tag index, links to /tag/<slug> (lazy)
     │   ├── TagPage.tsx          # Signed in: reports for one tag, /tag/<slug> (lazy)
-    │   ├── SettingsPage.tsx     # Signed in: settings, admin section (lazy)
-    │   └── ManageUsersPage.tsx  # Admin only: user table (lazy)
+    │   ├── SettingsPage.tsx     # Signed in: account, help, admin section (lazy)
+    │   └── ManageUsersPage.tsx  # Admin only: add/edit/archive users (lazy)
     └── components/
         ├── Layout.tsx            # Shell: skip link, focus management, header + footer
         ├── AppHeader.tsx         # Sticky header: brand block + nav (desktop) / drawer (mobile)
         ├── AppFooter.tsx         # Footer: brand, navigation, contact
         ├── BrandLogo.tsx         # Decorative SVG mark + product name
         ├── LoginCard.tsx         # Sign-in form (posts to /api/login)
+        ├── AccountSettingsForm.tsx # Everyone: edit your own details / password
         ├── AdminSettingsForm.tsx # ADMIN: edits organization name / reset / help text
-        ├── UserTable.tsx         # ADMIN: user list (renders content/users.ts seed data)
+        ├── UserTable.tsx         # ADMIN: user list with edit/archive/restore actions
+        ├── UserFormDialog.tsx    # ADMIN: create/edit one user
         ├── ScanFrequencyForm.tsx # Adds a source with a scan frequency (POST /api/sources)
         ├── ScanFrequencySelect.tsx # Frequency dropdown, options from content/frequencies.ts
         ├── AuditReportsTable.tsx # Read-only report grid; risk chip + tags link to /tag/<slug>
@@ -125,6 +128,7 @@ code change.
 | Grant Oversight | `/tag/grant-oversight` |
 | Information Technology | `/tag/information-technology` |
 | Regulatory Compliance | `/tag/regulatory-compliance` |
+| Credentiality of Employees | `/tag/credentiality-of-employees` |
 
 Slugs are derived by `tagSlug()` in `utils/tags.ts` (lowercase, non-alphanumeric
 runs collapsed to hyphens, diacritics folded), which is also how tags are matched
@@ -171,17 +175,53 @@ Expected response (wrapped in `data`, snake_case or camelCase accepted):
 {
   "data": {
     "organization_name": "City of Alexandria",
-    "password_reset_message": "To reset your password, contact the administrators.",
-    "general_help": "For help using AuditSector, review the guidance below or contact your administrator."
+    "password_reset_message": "<p>To reset your password, contact the administrators.</p>",
+    "general_help": "<p>For help using Audit Sector, review the guidance below or contact your administrator.</p>",
+    "contact": "<p>Contact us at <a href=\"mailto:team@auditsector.example\">team@auditsector.example</a>.</p>"
   }
 }
 ```
 
 | Setting | Used by |
 |---|---|
-| `organization_name` | Header brand block (heading above "AuditSector") |
-| `password_reset_message` | "Forgot password?" dialog |
-| `general_help` | Help section on the Settings page |
+| `organization_name` | Header brand block (heading above "Audit Sector"); plain text |
+| `password_reset_message` | "Forgot password?" dialog; rich text |
+| `general_help` | Help section on the Settings page; rich text |
+| `contact` | Footer's Contact column; rich text |
+
+### Rich-text settings
+
+The three rich-text fields are edited with `components/RichTextEditor.tsx` (bold,
+italic, underline, lists, and links) and rendered with
+`components/RichText.tsx`.
+
+The editor has two views, switched from the toolbar:
+
+| Control | Effect |
+|---|---|
+| **B / I / U** | Bold, italic, underline at the caret or over the selection |
+| **• / 1.** | Bulleted or numbered list |
+| **Link** | Opens a dialog to create, change, or remove a link. Uses the caret position or the selected text, so it works both for linking a word and for dropping in a URL |
+| **HTML** | Swaps the rich editor for a text area holding the source, to inspect or paste exact markup |
+
+While the HTML view is open the text is passed through untouched — sanitizing
+per keystroke would append closing tags and move the caret. It is cleaned on blur,
+by the **Clean up formatting** action, and again when the form saves, so the value
+sent to the API always matches the allow-list.
+
+- `utils/richtext.ts` holds the rules: `RICH_TEXT_TAGS` (the allow-list),
+  `sanitizeRichText` (re-serializes to that subset), `richTextToPlainText`,
+  `isRichTextEmpty`, and `plainTextToRichText` (converts a legacy plain value).
+  It is dependency-free and DOM-free, so it is unit-tested by
+  `tests/richtext.test.mjs` and `tests/richtext-save.test.mjs`.
+- `RichText` sanitizes at the point of use, not just on save. The database is the
+  trust boundary — a row can be seeded by SQL or written by an older client.
+- `api/settings.ts` falls back to `content/messages.ts` when a value is missing
+  *or* visually empty (`<p><br></p>`), and converts legacy plain text to HTML.
+- The server validates the same allow-list (`web/server/app/richtext.py`) and
+  rejects anything else with `400`; it does not rewrite. Keep
+  `RICH_TEXT_TAGS` in the two files in sync — `test_richtext.py` asserts they
+  match.
 
 `AdminSettingsForm` saves via `PUT /api/settings` with snake_case keys and
 requires an `ADMIN` session (`403` otherwise). `GET /api/settings` is public,
@@ -220,14 +260,24 @@ Routes are guarded in `AppRoutes.tsx`, not just hidden by the nav:
   user to the landing page.
 - Authenticated pages are `React.lazy` loaded, so they are not in the initial bundle.
 
-`ManageUsersPage` renders `content/users.ts`, which is **seed data**, not a live
-list: there is no `GET /users` endpoint yet. It is behind `RequireAdmin`, but
-that guard is client-side only — add a server-side admin check when the
-endpoint is implemented.
+`ManageUsersPage` talks to the real user-management API
+(`api/users.ts`, contract in `docs/api/users.md`): administrators can add users,
+edit any property without changing the `user_id`, archive an account (which sets
+`user_status` to `INACTIVE` and blocks sign-in) and restore it. The
+administrator's own row is edit-only — the archive action and the role/status
+controls are disabled — so an administrator cannot lock themselves out. The
+`RequireAdmin` guard is convenience only; every endpoint re-checks the role
+server-side.
 
-`LoginCard` calls `signIn(username, role)` when the API responds with
-`status: "approved"`. The `role` comes from the login response (`ADMIN` or
-`ANALYST`); any other value is treated as `ANALYST`.
+Every signed-in user gets `AccountSettingsForm` at the top of `/settings`, which
+reads `GET /api/profile` and saves through `PUT /api/profile`. It edits name,
+e-mail, username and password only; a password change requires the current
+password, because the API rejects it otherwise.
+
+`LoginCard` calls `signIn(username, role, userId)` when the API responds with
+`status: "approved"`. The role comes from the login response (`ADMIN` or
+`ANALYST`, anything else is treated as `ANALYST`), and `userId` lets the admin
+screen recognise the signed-in user's own row.
 
 ### Where the session lives
 
