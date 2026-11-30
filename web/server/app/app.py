@@ -1,52 +1,10 @@
-import os
-import time
-from datetime import timedelta, datetime, timezone
-from functools import wraps
-from urllib.parse import urlparse
-
-import pymysql
-from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHashError, VerificationError
-from flask import Flask, request, session
-from services.tags.tags import Tags
-from services import users
-from werkzeug.exceptions import HTTPException
-from werkzeug.middleware.proxy_fix import ProxyFix
-
-app = Flask(__name__)
-app.secret_key = os.environ["FLASK_SECRET_KEY"]
-app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-app.config["PERMANENT_SESSION_LIFETIME"] = timedelta(hours=8)
-
-# The nginx client strips the /api prefix before proxying (see
-# web/client/web.conf) and reports the stripped prefix in X-Forwarded-Prefix.
-# ProxyFix copies that into the WSGI SCRIPT_NAME, so redirect() and url_for()
-# emit /api/... URLs instead of /..., and request.script_root tells us where we
-# are mounted.
-#
-# Only x_prefix is enabled: trusting x_for/x_host from an arbitrary client would
-# let a caller spoof its own address unless a trusted proxy is configured.
-app.wsgi_app = ProxyFix(app.wsgi_app, x_prefix=1)
+"""Flask application entry point.
 
 This module only wires the app together: configuration, the JSON error handler,
 and blueprint registration. Routes live in `blueprints/`, SQL in `services/`,
 and shared helpers in `db.py`, `auth.py`, and `routing.py`.
 
-def get_db_connection(**overrides):
-    """Opens a connection to the auditsector database.
-
-    Any keyword arguments are passed through to pymysql.connect and override
-    the defaults, e.g. get_db_connection(connect_timeout=3, read_timeout=3).
-    """
-    options = {
-        "host": "127.0.0.1",
-        "user": "root",
-        "password": os.environ["MYSQL_ROOT_PASSWORD"],
-        "database": "auditsector",
-        "cursorclass": pymysql.cursors.DictCursor,
-    }
-    options.update(overrides)
-    return pymysql.connect(**options)
+## Why some names are re-exported here
 
 Several modules are reached as attributes of this module:
 
