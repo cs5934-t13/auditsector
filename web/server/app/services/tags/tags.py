@@ -31,9 +31,8 @@ def tag_columns():
     latest init still works instead of raising `Unknown column`.
     """
     conn = db.get_db_connection()
-    with conn:
-        with conn.cursor() as cur:
-            return _tag_columns(cur)
+    with conn, conn.cursor() as cur:
+        return _tag_columns(cur)
 
 
 def _tag_columns(cur):
@@ -66,13 +65,12 @@ def list_with_counts():
     only in case or trailing spaces) still return in a stable order.
     """
     conn = db.get_db_connection()
-    with conn:
-        with conn.cursor() as cur:
-            columns = _tag_columns(cur)
-            boundary = ", t.boundary" if "boundary" in columns else ""
-            description = ", t.description" if "description" in columns else ""
+    with conn, conn.cursor() as cur:
+        columns = _tag_columns(cur)
+        boundary = ", t.boundary" if "boundary" in columns else ""
+        description = ", t.description" if "description" in columns else ""
 
-            cur.execute(f"""
+        cur.execute(f"""
                 SELECT t.tag_id, t.name, COUNT(DISTINCT at.audit_id) AS report_count
                        {description}
                        {boundary}
@@ -83,7 +81,7 @@ def list_with_counts():
                          {", t.boundary" if boundary else ""}
                 ORDER BY t.name, t.tag_id;
             """)
-            rows = cur.fetchall()
+        rows = cur.fetchall()
 
     return [
         {
@@ -115,34 +113,33 @@ def resolve(segment):
         return None
 
     conn = db.get_db_connection()
-    with conn:
-        with conn.cursor() as cur:
-            columns = _tag_columns(cur)
+    with conn, conn.cursor() as cur:
+        columns = _tag_columns(cur)
+        cur.execute(
+            "SELECT tag_id, name, description FROM tags ORDER BY tag_id;"
+            if "description" in columns
+            else "SELECT tag_id, name, NULL AS description FROM tags ORDER BY tag_id;"
+        )
+        candidates = cur.fetchall()
+
+        match = next(
+            (row for row in candidates if slugify(row["name"]) == wanted),
+            None,
+        )
+        if match is None:
+            return None
+
+        # `boundary` is fetched separately so a database without the column
+        # still resolves tags instead of raising Unknown column.
+        if "boundary" in columns:
             cur.execute(
-                "SELECT tag_id, name, description FROM tags ORDER BY tag_id;"
-                if "description" in columns
-                else "SELECT tag_id, name, NULL AS description FROM tags ORDER BY tag_id;"
+                "SELECT boundary FROM tags WHERE tag_id = %s;",
+                (match["tag_id"],),
             )
-            candidates = cur.fetchall()
-
-            match = next(
-                (row for row in candidates if slugify(row["name"]) == wanted),
-                None,
-            )
-            if match is None:
-                return None
-
-            # `boundary` is fetched separately so a database without the column
-            # still resolves tags instead of raising Unknown column.
-            if "boundary" in columns:
-                cur.execute(
-                    "SELECT boundary FROM tags WHERE tag_id = %s;",
-                    (match["tag_id"],),
-                )
-                row = cur.fetchone() or {}
-                match["boundary"] = row.get("boundary")
-            else:
-                match["boundary"] = None
+            row = cur.fetchone() or {}
+            match["boundary"] = row.get("boundary")
+        else:
+            match["boundary"] = None
 
     return match
 
@@ -204,50 +201,49 @@ def audit_page(segment, limit, offset, sort=None, order=None):
         return None, None, None, None, None
 
     conn = db.get_db_connection()
-    with conn:
-        with conn.cursor() as cur:
-            columns = _tag_columns(cur)
-            cur.execute(
-                "SELECT tag_id, name, description FROM tags ORDER BY tag_id;"
-                if "description" in columns
-                else "SELECT tag_id, name, NULL AS description FROM tags ORDER BY tag_id;"
-            )
-            resolved = next(
-                (row for row in cur.fetchall() if slugify(row["name"]) == wanted),
-                None,
-            )
-            if resolved is None:
-                return None, None, None, None, None
+    with conn, conn.cursor() as cur:
+        columns = _tag_columns(cur)
+        cur.execute(
+            "SELECT tag_id, name, description FROM tags ORDER BY tag_id;"
+            if "description" in columns
+            else "SELECT tag_id, name, NULL AS description FROM tags ORDER BY tag_id;"
+        )
+        resolved = next(
+            (row for row in cur.fetchall() if slugify(row["name"]) == wanted),
+            None,
+        )
+        if resolved is None:
+            return None, None, None, None, None
 
-            # `boundary` may be missing on a pre-migration database.
-            if "boundary" in columns:
-                cur.execute(
-                    "SELECT boundary FROM tags WHERE tag_id = %s;",
-                    (resolved["tag_id"],),
-                )
-                resolved["boundary"] = (cur.fetchone() or {}).get("boundary")
-            else:
-                resolved["boundary"] = None
-
+        # `boundary` may be missing on a pre-migration database.
+        if "boundary" in columns:
             cur.execute(
-                """
+                "SELECT boundary FROM tags WHERE tag_id = %s;",
+                (resolved["tag_id"],),
+            )
+            resolved["boundary"] = (cur.fetchone() or {}).get("boundary")
+        else:
+            resolved["boundary"] = None
+
+        cur.execute(
+            """
                 SELECT COUNT(*) AS total_items
                 FROM audit_tags
                 WHERE tag_id = %s;
                 """,
-                (resolved["tag_id"],),
-            )
-            total_items = cur.fetchone()["total_items"]
+            (resolved["tag_id"],),
+        )
+        total_items = cur.fetchone()["total_items"]
 
-            # Resolved outside the page branch: an offset past the end returns no
-            # rows, but the response still has to report which ordering it would
-            # have used.
-            clause, applied_sort, applied_order = order_clause(sort, order)
+        # Resolved outside the page branch: an offset past the end returns no
+        # rows, but the response still has to report which ordering it would
+        # have used.
+        clause, applied_sort, applied_order = order_clause(sort, order)
 
-            rows = []
-            if offset < total_items:
-                cur.execute(
-                    f"""
+        rows = []
+        if offset < total_items:
+            cur.execute(
+                f"""
                     SELECT a.audit_id, a.title, a.audit_date, a.created_at,
                            a.risk_level
                     FROM audit_tags AS at
@@ -256,13 +252,13 @@ def audit_page(segment, limit, offset, sort=None, order=None):
                     ORDER BY {clause}
                     LIMIT %s OFFSET %s;
                     """,
-                    (resolved["tag_id"], limit, offset),
-                )
-                rows = cur.fetchall()
-
-            tags_by_audit = tags_for_audits(
-                cur, [row["audit_id"] for row in rows]
+                (resolved["tag_id"], limit, offset),
             )
+            rows = cur.fetchall()
+
+        tags_by_audit = tags_for_audits(
+            cur, [row["audit_id"] for row in rows]
+        )
 
     return (
         resolved,
@@ -280,23 +276,22 @@ def audits_for_tag(tag_id, limit, offset):
     not need a separate empty-page branch.
     """
     conn = db.get_db_connection()
-    with conn:
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with conn, conn.cursor() as cur:
+        cur.execute(
+            """
                 SELECT COUNT(*) AS total_items
                 FROM audit_tags
                 WHERE tag_id = %s;
                 """,
-                (tag_id,),
-            )
-            total_items = cur.fetchone()["total_items"]
+            (tag_id,),
+        )
+        total_items = cur.fetchone()["total_items"]
 
-            if offset >= total_items:
-                return [], total_items
+        if offset >= total_items:
+            return [], total_items
 
-            cur.execute(
-                """
+        cur.execute(
+            """
                 SELECT a.audit_id, a.title, a.audit_date, a.created_at,
                        a.risk_level
                 FROM audit_tags AS at
@@ -305,9 +300,9 @@ def audits_for_tag(tag_id, limit, offset):
                 ORDER BY a.audit_date DESC, a.audit_id DESC
                 LIMIT %s OFFSET %s;
                 """,
-                (tag_id, limit, offset),
-            )
-            return cur.fetchall(), total_items
+            (tag_id, limit, offset),
+        )
+        return cur.fetchall(), total_items
 
 
 def tags_for_audits(cur, audit_ids):
