@@ -5,7 +5,6 @@ from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
 from services.scheduler.repository import (
-    INTERRUPTED_RUN_MESSAGE,
     begin_run,
     load_schedules,
     save_next_run,
@@ -35,7 +34,7 @@ class ScanRunHistoryTests(unittest.TestCase):
         self.assertTrue(close_sql.startswith("UPDATE scan_runs"))
         self.assertIn("finished_at IS NULL", close_sql)
         self.assertEqual(
-            close, {"message": INTERRUPTED_RUN_MESSAGE, "schedule_id": 7}
+            close, {"message": "The run was interrupted before it finished.", "schedule_id": 7}
         )
         self.assertTrue(open_sql.startswith("INSERT INTO scan_runs"))
         # Stored as naive UTC, like every other DATETIME the worker writes.

@@ -19,20 +19,15 @@ from fetcher.storage import connect_db
 logger = logging.getLogger(__name__)
 
 
-def _update(schedule_id, column, value):
-    """Set one progress column, ignoring failures."""
+def _write(schedule_id, what, sql, params):
+    """Run one best-effort UPDATE and commit it, ignoring failures."""
     if not schedule_id:
         return
     try:
         conn = connect_db()
         try:
             with conn.cursor() as cur:
-                # `column` is a literal from the three call sites below, never
-                # user input; the value is always bound.
-                cur.execute(
-                    f"UPDATE schedules SET {column}=%s WHERE schedule_id=%s",
-                    (value, schedule_id),
-                )
+                cur.execute(sql, params)
             # pymysql's connection context manager closes but does not commit,
             # so the update would be rolled back silently without this.
             conn.commit()
@@ -40,9 +35,21 @@ def _update(schedule_id, column, value):
             conn.close()
     except Exception:  # pylint: disable=broad-except
         logger.warning(
-            "Could not record %s for schedule %s", column, schedule_id,
+            "Could not record %s for schedule %s", what, schedule_id,
             exc_info=True,
         )
+
+
+def _update(schedule_id, column, value):
+    """Set one progress column, ignoring failures."""
+    # `column` is a literal from the three call sites below, never user input;
+    # the value is always bound.
+    _write(
+        schedule_id,
+        column,
+        f"UPDATE schedules SET {column}=%s WHERE schedule_id=%s",
+        (value, schedule_id),
+    )
 
 
 def record_total(schedule_id, total):
@@ -58,3 +65,23 @@ def record_download(schedule_id, downloaded):
 def record_processed(schedule_id, processed):
     """Store how many reports have been committed so far."""
     _update(schedule_id, "run_processed", int(processed))
+
+
+def record_failures(schedule_id, count=1):
+    """Add `count` failed reports to this schedule's open `scan_runs` row.
+
+    The scheduler opens the row before launching the crawl and closes it after,
+    so during a crawl exactly one row matches. An increment rather than a set,
+    because failures come from two places (missing downloads, and reports that
+    errored while processing) that do not share a counter. Outside a scheduled
+    run (a manual crawl) no row is open, and this changes nothing.
+    """
+    if count <= 0:
+        return
+    _write(
+        schedule_id,
+        "reports_failed",
+        """UPDATE scan_runs SET reports_failed = reports_failed + %s
+        WHERE schedule_id=%s AND finished_at IS NULL""",
+        (int(count), schedule_id),
+    )

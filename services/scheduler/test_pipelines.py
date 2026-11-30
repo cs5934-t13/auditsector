@@ -82,7 +82,73 @@ def _processed(risk_level="LOW"):
     }
 
 
-class PartialDownloadTests(unittest.TestCase):
+class _NoFailureWrites(unittest.TestCase):
+    """Keeps `record_failures` off the real database in every test."""
+
+    def setUp(self):
+        patcher = patch("fetcher.pipelines.record_failures")
+        self.record_failures = patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class FailureCountingTests(_NoFailureWrites):
+    """Failed reports are counted on the run's `scan_runs` history row."""
+
+    def test_missing_downloads_are_counted_as_failures(self):
+        item = {
+            "file_urls": ["https://x.test/a.pdf", "https://x.test/b.pdf", "https://x.test/c.pdf"],
+            "files": [_file("https://x.test/a.pdf")],
+        }
+        conn, _ = _connection()
+
+        with patch("fetcher.pipelines.connect_db", return_value=conn), \
+                patch("fetcher.pipelines.process_audit", return_value=_processed()), \
+                patch("fetcher.pipelines.record_processed"), \
+                self.assertLogs("fetcher.pipelines", level="WARNING"):
+            _pipeline().process_item(item, _spider(schedule_id=7))
+
+        self.record_failures.assert_called_once_with(7, 2)
+
+    def test_a_report_that_errors_is_counted_and_still_raises(self):
+        item = {
+            "file_urls": ["https://x.test/a.pdf"],
+            "files": [_file("https://x.test/a.pdf")],
+        }
+        conn, cursor = _connection()
+
+        with patch("fetcher.pipelines.connect_db", return_value=conn), \
+                patch("fetcher.pipelines.process_audit",
+                      side_effect=RuntimeError("AI call failed")), \
+                patch("fetcher.pipelines.record_processed") as processed, \
+                self.assertRaisesRegex(RuntimeError, "AI call failed"):
+            _pipeline().process_item(item, _spider(schedule_id=7))
+
+        # The complete batch reports 0 missing downloads, then the error adds 1.
+        self.assertEqual(
+            self.record_failures.call_args_list[-1].args, (7, 1)
+        )
+        processed.assert_not_called()
+        self.assertFalse(
+            [sql for sql, _ in cursor.executed if "INSERT INTO audit_headers" in sql]
+        )
+
+    def test_a_skipped_report_is_not_a_failure(self):
+        item = {
+            "file_urls": ["https://x.test/a.pdf"],
+            "files": [_file("https://x.test/a.pdf")],
+        }
+        conn, _ = _connection(existing_status="PROCESSED")
+
+        with patch("fetcher.pipelines.connect_db", return_value=conn), \
+                patch("fetcher.pipelines.process_audit"), \
+                patch("fetcher.pipelines.record_processed"):
+            _pipeline().process_item(item, _spider(schedule_id=7))
+
+        # Only the "0 missing downloads" call, which writes nothing.
+        self.record_failures.assert_called_once_with(7, 0)
+
+
+class PartialDownloadTests(_NoFailureWrites):
     """One failed download must not cost the rest of the batch."""
 
     def test_processes_the_successful_downloads(self):
@@ -172,7 +238,7 @@ class PartialDownloadTests(unittest.TestCase):
         logger.warning.assert_not_called()
 
 
-class ResumeTests(unittest.TestCase):
+class ResumeTests(_NoFailureWrites):
     """The resume logic must re-queue exactly what did not finish."""
 
     def test_skips_a_report_already_processed(self):
@@ -227,7 +293,7 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual(len(receipt_calls), 1)
 
 
-class DownloadCountingTests(unittest.TestCase):
+class DownloadCountingTests(_NoFailureWrites):
     """`PdfPipeline` counts each file as it lands.
 
     The batch-level counter it replaced only ran after `FilesPipeline` finished

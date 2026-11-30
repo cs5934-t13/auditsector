@@ -51,6 +51,26 @@ class ProgressTests(unittest.TestCase):
 
         conn.close.assert_called_once()
 
+    def test_failures_increment_the_open_scan_run(self):
+        conn, cursor = _connection()
+        with patch("fetcher.progress.connect_db", return_value=conn):
+            progress.record_failures(6, 2)
+
+        sql, params = cursor.execute.call_args.args
+        sql = " ".join(sql.split())
+        # An increment, so download and processing failures add up.
+        self.assertIn("reports_failed = reports_failed + %s", sql)
+        # Only the run in flight; a finished run's history is never changed.
+        self.assertIn("finished_at IS NULL", sql)
+        self.assertEqual(params, (2, 6))
+        conn.commit.assert_called_once()
+
+    def test_no_failures_writes_nothing(self):
+        with patch("fetcher.progress.connect_db") as connect:
+            progress.record_failures(6, 0)
+            progress.record_failures(0, 3)  # a manual crawl has no schedule
+        connect.assert_not_called()
+
     def test_a_write_failure_does_not_raise(self):
         """Progress is a convenience; it must never fail an otherwise good scan."""
         conn, _ = _connection(execute_raises=RuntimeError("db down"))

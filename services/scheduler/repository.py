@@ -164,13 +164,13 @@ def record_run_total(connection, schedule_id, total):
         raise
 
 
+#: Copies the fetcher's live progress counters from `schedules` onto the run's
+#: history row. `reports_failed` is not copied: the fetcher increments it on
+#: the open row itself (`fetcher.progress.record_failures`), because only the
+#: fetcher knows which reports failed.
 _RUN_COUNTERS = """
     r.reports_found=COALESCE(s.run_total, 0),
-    r.reports_inserted=s.run_processed,
-    r.reports_failed=GREATEST(
-        CAST(s.run_downloaded AS SIGNED) - CAST(s.run_processed AS SIGNED), 
-        0
-    )
+    r.reports_inserted=s.run_processed
 """
 
 def _close_scan_run(cur, schedule_id, started_at, status, error_message):
@@ -200,11 +200,9 @@ def _close_scan_run(cur, schedule_id, started_at, status, error_message):
         cur.execute(
             """INSERT INTO scan_runs
             (schedule_id, started_at, finished_at, status, error_message,
-            reports_found, reports_inserted, reports_failed)
+            reports_found, reports_inserted)
             SELECT s.schedule_id, %(started_at)s, UTC_TIMESTAMP(), %(status)s,
-                    %(error_message)s, COALESCE(s.run_total, 0), s.run_processed,
-                    GREATEST(CAST(s.run_downloaded AS SIGNED)
-                            - CAST(s.run_processed AS SIGNED), 0)
+                    %(error_message)s, COALESCE(s.run_total, 0), s.run_processed
             FROM schedules s WHERE s.schedule_id=%(schedule_id)s""",
             params,
         )

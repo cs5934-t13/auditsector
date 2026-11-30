@@ -6,7 +6,7 @@ from pathlib import Path
 from scrapy.pipelines.files import FilesPipeline
 from fetcher.ai.pipeline import process_audit
 from fetcher.classes import Audit
-from fetcher.progress import record_download, record_processed
+from fetcher.progress import record_download, record_failures, record_processed
 from fetcher.storage import connect_db
 
 logger = logging.getLogger(__name__)
@@ -52,11 +52,13 @@ def _report_missing_downloads(item, files):
     The count is what matters operationally; the URLs make it diagnosable. Both
     go to the log, and the crawl exits non-zero on download failures, which is
     what surfaces as a retry rather than a silent partial success.
+
+    Returns how many downloads failed, so the caller can count them on the run.
     """
     expected = len(item.get("file_urls", []))
     missing = expected - len(files)
     if missing <= 0:
-        return
+        return 0
 
     downloaded = {file["url"] for file in files}
     failed = [url for url in item.get("file_urls", []) if url not in downloaded]
@@ -68,6 +70,7 @@ def _report_missing_downloads(item, files):
         ", ".join(failed[:MAX_LOGGED_FAILURES])
         + (" ..." if len(failed) > MAX_LOGGED_FAILURES else ""),
     )
+    return missing
 
 
 class FetcherPipeline:
@@ -118,7 +121,9 @@ class SummarizeTagPipeline:
         # download in the batch, so one bad URL cost 200 good reports. The failed
         # URLs have no receipt, so `new_files()` re-queues them next run.
         files = item.get("files", [])
-        _report_missing_downloads(item, files)
+        schedule_id = getattr(spider, "schedule_id", 0)
+        # A download that never arrived is a report this run failed to collect.
+        record_failures(schedule_id, _report_missing_downloads(item, files))
         if not files:
             logger.warning(
                 "No downloads succeeded for %s; nothing to process", spider.name
@@ -143,60 +148,70 @@ class SummarizeTagPipeline:
                 existing = cur.fetchone()
                 if existing and existing["status"] == "PROCESSED":
                     continue
-            processed = process_audit(store / file["path"], audit_url=file["url"])
-            audit = Audit(
-                schedule_id=spider.schedule_id,
-                muni=spider.name,
-                # Link straight to the PDF so the report opens from the UI.
-                audit_url=file["url"],
-            )
-            # The stored download path is a content hash, so the readable name
-            # comes from the title chain rather than the filename on disk.
-            audit.title = processed["title"]
-            audit.summary = processed["summary"]
-            # `None` when the classifier returned no usable level, which the
-            # column allows and the UI renders as "Not rated".
-            audit.risk_level = processed["risk_level"]
-            audit.run_status = "COMPLETED"
-            # The report's own publication date, not the crawl time. When the
-            # PDF states no date, fall back to now so the NOT NULL column is
-            # still populated.
-            audit.audit_date = processed["publish_date"] or _utcnow()
-            with connect_db() as conn, conn.cursor() as cur:
-                cur.execute("SELECT tag_id, name FROM tags")
-                tags = {row["name"]: row["tag_id"] for row in cur.fetchall()}
-                audit.tags = list(
-                    dict.fromkeys(tags[tag["tag"]] for tag in processed["tags"])
-                )
-                try:
-                    cur.execute(
-                        """INSERT INTO audit_headers
-                        (audit_id, schedule_id, title, muni, audit_url, audit_date,
-                         risk_level, run_status, summary, created_at)
-                        VALUES (%(audit_id)s, %(schedule_id)s, %(title)s, %(muni)s,
-                         %(audit_url)s, %(audit_date)s, %(risk_level)s,
-                         %(run_status)s, %(summary)s, UTC_TIMESTAMP())
-                        """,
-                        audit.insert_audit_dict(),
-                    )
-                    if audit.tags:
-                        cur.executemany(
-                            "INSERT INTO audit_tags (audit_id, tag_id) VALUES (%(audit_id)s, %(tag_id)s)",
-                            audit.insert_tags_dict_list(),
-                        )
-                    # Mark the receipt processed in the same transaction as the
-                    # report, so the two can never disagree.
-                    cur.execute(
-                        """INSERT INTO fetches (spider_id, fetch_url, status)
-                        VALUES (%s, %s, 'PROCESSED')
-                        ON DUPLICATE KEY UPDATE status='PROCESSED'""",
-                        (spider.name, file["url"]),
-                    )
-                    conn.commit()
-                except Exception:
-                    conn.rollback()
-                    raise
+            try:
+                self._store_report(store, file, spider)
+            except Exception:
+                # Counted on the run's history, then re-raised unchanged: the
+                # crawl still fails and the next run resumes from the receipts.
+                record_failures(schedule_id, 1)
+                raise
             processed_count += 1
             # Progress is best-effort: a failed counter must not fail the scan.
-            record_processed(getattr(spider, "schedule_id", 0), processed_count)
+            record_processed(schedule_id, processed_count)
         return item
+
+    def _store_report(self, store, file, spider):
+        """Summarize and tag one downloaded PDF, then commit it with its receipt."""
+        processed = process_audit(store / file["path"], audit_url=file["url"])
+        audit = Audit(
+            schedule_id=spider.schedule_id,
+            muni=spider.name,
+            # Link straight to the PDF so the report opens from the UI.
+            audit_url=file["url"],
+        )
+        # The stored download path is a content hash, so the readable name
+        # comes from the title chain rather than the filename on disk.
+        audit.title = processed["title"]
+        audit.summary = processed["summary"]
+        # `None` when the classifier returned no usable level, which the
+        # column allows and the UI renders as "Not rated".
+        audit.risk_level = processed["risk_level"]
+        audit.run_status = "COMPLETED"
+        # The report's own publication date, not the crawl time. When the
+        # PDF states no date, fall back to now so the NOT NULL column is
+        # still populated.
+        audit.audit_date = processed["publish_date"] or _utcnow()
+        with connect_db() as conn, conn.cursor() as cur:
+            cur.execute("SELECT tag_id, name FROM tags")
+            tags = {row["name"]: row["tag_id"] for row in cur.fetchall()}
+            audit.tags = list(
+                dict.fromkeys(tags[tag["tag"]] for tag in processed["tags"])
+            )
+            try:
+                cur.execute(
+                    """INSERT INTO audit_headers
+                    (audit_id, schedule_id, title, muni, audit_url, audit_date,
+                     risk_level, run_status, summary, created_at)
+                    VALUES (%(audit_id)s, %(schedule_id)s, %(title)s, %(muni)s,
+                     %(audit_url)s, %(audit_date)s, %(risk_level)s,
+                     %(run_status)s, %(summary)s, UTC_TIMESTAMP())
+                    """,
+                    audit.insert_audit_dict(),
+                )
+                if audit.tags:
+                    cur.executemany(
+                        "INSERT INTO audit_tags (audit_id, tag_id) VALUES (%(audit_id)s, %(tag_id)s)",
+                        audit.insert_tags_dict_list(),
+                    )
+                # Mark the receipt processed in the same transaction as the
+                # report, so the two can never disagree.
+                cur.execute(
+                    """INSERT INTO fetches (spider_id, fetch_url, status)
+                    VALUES (%s, %s, 'PROCESSED')
+                    ON DUPLICATE KEY UPDATE status='PROCESSED'""",
+                    (spider.name, file["url"]),
+                )
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
