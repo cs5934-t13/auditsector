@@ -2,6 +2,7 @@ CREATE TABLE IF NOT EXISTS schedules (
     schedule_id     BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     created_by      BIGINT UNSIGNED NOT NULL,
     source_link     VARCHAR(255) NOT NULL UNIQUE,
+    source_type     ENUM('SINGLE', 'COLLECTION') NULL DEFAULT NULL,
     scan_frequency  ENUM('HOURLY', 'DAILY', 'WEEKLY', 'MONTHLY', 'ARCHIVE') NOT NULL DEFAULT 'WEEKLY',
     -- ACTIVE schedules are scanned. UNSUPPORTED means no spider can handle the
     -- URL, and DISABLED is an operator switch; both are skipped by the worker.
