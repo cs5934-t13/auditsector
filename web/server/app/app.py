@@ -28,6 +28,7 @@ import db
 import routing
 from blueprints import audits as audits_bp
 from blueprints import auth as auth_bp
+from blueprints import health as health_bp
 from blueprints import schedules as schedules_bp
 from blueprints import settings as settings_bp
 from blueprints import sources as sources_bp
@@ -107,6 +108,7 @@ def create_app():
         users_bp,
         settings_bp,
         sources_bp,
+        health_bp,
     ):
         application.register_blueprint(module.bp)
 

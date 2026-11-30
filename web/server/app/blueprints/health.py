@@ -1,3 +1,20 @@
+"""System health route: database, fetcher, and schedule monitoring.
+
+`GET /health` is public so monitors can poll it without a session. Anonymous and
+non-admin callers only see each check's status; administrators also see the
+details (latency, counts, timestamps, failing sources).
+"""
+
+import time
+from datetime import datetime, timedelta, timezone
+
+import pymysql
+from flask import Blueprint, session
+
+import db
+from auth import current_role
+
+bp = Blueprint("health", __name__)
 
 APP_STARTED_AT = datetime.now(timezone.utc)
 STATUS_RANK = {"up": 0, "degraded": 1, "down": 2}
@@ -44,8 +61,7 @@ def _check_failing_schedules(cur):
 
 
 def _check_last_fetch(cur):
-    """Time since the fetcher last stored a page.
-    """
+    """Time since the fetcher last stored a page."""
     cur.execute("""
         SELECT MAX(fetched_at) AS last_fetch_at, NOW() AS db_now
         FROM fetches;
@@ -64,7 +80,7 @@ def _check_last_fetch(cur):
 
 
 def _check_overdue_schedules(cur):
-    """Active schedules that are past due by more than the 30 minutes."""
+    """Active schedules that are past due by more than 30 minutes."""
     cur.execute("""
         SELECT COUNT(*) AS overdue
         FROM schedules
@@ -96,7 +112,7 @@ def _run_database_checks():
     """
     start = time.perf_counter()
     try:
-        conn = get_db_connection(connect_timeout=3, read_timeout=3)
+        conn = db.get_db_connection(connect_timeout=3, read_timeout=3)
     except pymysql.MySQLError:
         return {
             "database": {
@@ -150,7 +166,7 @@ def _viewer_is_admin():
     username = session.get("username")
     if not username:
         return False
-    row = _current_role(username)
+    row = current_role(username)
     return (
         row is not None
         and row["user_status"] == "ACTIVE"
@@ -158,13 +174,14 @@ def _viewer_is_admin():
     )
 
 
-@app.route("/health", methods=["GET"])
+@bp.route("/health", methods=["GET"])
 def get_system_health():
     """Reports the health of the database, fetcher, and schedules.
 
-    If user is non-admin, can only view if database is up. Otherwise, can view details of all metrics.
-    
-    Returns code 503 is database/services are overall "down", otherwise returns 200 if generally functioning.
+    Non-admins (and everyone, when the database is down) only see each
+    check's status; administrators see the full details.
+
+    Returns 503 if the database/services are overall "down", otherwise returns 200 if generally functioning.
     """
     checks = _run_database_checks()
     checks["uptime"] = _check_uptime()
