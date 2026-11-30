@@ -1,5 +1,7 @@
 import { getSourceUrlError } from '../components/sourceUrl.ts'
 
+export type SourceType = 'SINGLE' | 'COLLECTION'
+
 export type SourceFrequency = 'HOURLY' | 'DAILY' | 'WEEKLY' | 'MONTHLY'
 
 export type SavedSource = {
@@ -7,6 +9,7 @@ export type SavedSource = {
   created_by: number
   source_link: string
   scan_frequency: SourceFrequency
+  source_type?: 'COLLECTION'
 }
 
 export class SourceApiError extends Error {
@@ -40,14 +43,25 @@ function isSavedSource(value: unknown): value is SavedSource {
     && typeof value.source_link === 'string' && value.source_link.trim().length > 0
     && typeof value.scan_frequency === 'string'
     && ['HOURLY', 'DAILY', 'WEEKLY', 'MONTHLY'].includes(value.scan_frequency)
+    && (value.source_type === undefined || value.source_type === 'COLLECTION')
 }
 
 export async function createSource(
-  input: { sourceUrl: string; frequency: SourceFrequency },
+  input: { sourceUrl: string; frequency: SourceFrequency; sourceType?: SourceType },
   { fetcher = fetch, timeoutMs = 15_000, signal }: CreateSourceOptions = {},
 ): Promise<SavedSource> {
   const validationError = getSourceUrlError(input.sourceUrl)
   if (validationError) throw new SourceApiError(validationError, { code: 'INVALID_SOURCE' })
+
+  if (input.sourceType !== undefined && !['SINGLE', 'COLLECTION'].includes(input.sourceType)) {
+    throw new SourceApiError('Type must be SINGLE or COLLECTION.', { code: 'INVALID_SOURCE_TYPE' })
+  }
+  if (input.sourceType === 'SINGLE') {
+    throw new SourceApiError(
+      'Single reports are not supported yet. Choose Collection to save a source.',
+      { code: 'UNSUPPORTED_SOURCE_TYPE' },
+    )
+  }
 
   if (!['HOURLY', 'DAILY', 'WEEKLY', 'MONTHLY'].includes(input.frequency)) {
     throw new SourceApiError(
@@ -61,6 +75,7 @@ export async function createSource(
     source: input.sourceUrl.trim(),
     frequency: input.frequency,
   })
+  if (input.sourceType !== undefined) query.set('type', input.sourceType)
   const timeoutSignal = AbortSignal.timeout(timeoutMs)
   const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal
   let response: Response
@@ -105,7 +120,8 @@ export async function createSource(
   // The contract requires 201 Created and one complete saved-source record.
   if (response.status === 201
     && isRecord(body) && Array.isArray(body.data)
-    && body.data.length === 1 && isSavedSource(body.data[0])) {
+    && body.data.length === 1 && isSavedSource(body.data[0])
+    && (input.sourceType === undefined || body.data[0].source_type === input.sourceType)) {
     return body.data[0]
   }
 
