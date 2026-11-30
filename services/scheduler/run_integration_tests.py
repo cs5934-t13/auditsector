@@ -125,7 +125,7 @@ for attempt in range(60):
         time.sleep(1)
 with conn,conn.cursor() as cur:
     cur.execute('CREATE DATABASE auditsector');cur.execute('USE auditsector')
-    for name in ['init_users.sql','init_schedules.sql','init_audits.sql','init_tag_data.sql','init_settings.sql','init_fetches.sql']:
+    for name in ['init_users.sql','init_schedules.sql','init_scan_runs.sql','init_audits.sql','init_tag_data.sql','init_settings.sql','init_fetches.sql']:
         cur.execute((Path('/data/scripts')/name).read_text())
         while cur.nextset(): pass
     cur.execute('CREATE TABLE aw98_test_guard(token CHAR(32) NOT NULL)')

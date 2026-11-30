@@ -17,7 +17,7 @@ TEST_PASSWORD = "abc123"  # plaintext of the hash seeded in init_data.sql
 
 EXPECTED_TABLES = {
     "audit_headers", "tags", "audit_tags",
-    "schedules", 
+    "schedules", "scan_runs",
     "users", "app_settings"
 }
 

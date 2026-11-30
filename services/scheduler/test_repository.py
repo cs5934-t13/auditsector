@@ -4,7 +4,98 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
-from services.scheduler.repository import load_schedules, save_next_run, save_run
+from services.scheduler.repository import (
+    INTERRUPTED_RUN_MESSAGE,
+    begin_run,
+    load_schedules,
+    save_next_run,
+    save_run,
+)
+
+
+def _statements(cursor):
+    """Every (sql, params) executed on `cursor`, whitespace-normalised."""
+    return [
+        (" ".join(call.args[0].split()), call.args[1] if len(call.args) > 1 else None)
+        for call in cursor.execute.call_args_list
+    ]
+
+
+class ScanRunHistoryTests(unittest.TestCase):
+    """The `scan_runs` timeseries written alongside the schedules row."""
+
+    def test_begin_run_closes_a_stale_run_then_opens_a_new_one(self):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        started = datetime(2026, 10, 25, 15, 0, tzinfo=timezone(timedelta(hours=3)))
+
+        begin_run(connection, 7, started)
+
+        (close_sql, close), (open_sql, opened), (progress_sql, _) = _statements(cursor)
+        self.assertTrue(close_sql.startswith("UPDATE scan_runs"))
+        self.assertIn("finished_at IS NULL", close_sql)
+        self.assertEqual(
+            close, {"message": INTERRUPTED_RUN_MESSAGE, "schedule_id": 7}
+        )
+        self.assertTrue(open_sql.startswith("INSERT INTO scan_runs"))
+        # Stored as naive UTC, like every other DATETIME the worker writes.
+        self.assertEqual(
+            opened, {"schedule_id": 7, "started_at": datetime(2026, 10, 25, 12, 0)}
+        )
+        self.assertTrue(progress_sql.startswith("UPDATE schedules"))
+        connection.commit.assert_called_once()
+
+    def test_save_run_closes_the_open_run_before_clearing_progress(self):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.rowcount = 1
+        started = datetime(2026, 10, 25, 12, 0, tzinfo=timezone.utc)
+
+        save_run(connection, 7, started, "SUCCESS", started)
+
+        statements = _statements(cursor)
+        self.assertEqual(len(statements), 2)
+        close_sql, close = statements[0]
+        # The counters are read from schedules, so this must run before the
+        # schedules UPDATE that resets run_total.
+        self.assertTrue(close_sql.startswith("UPDATE scan_runs r JOIN schedules s"))
+        self.assertIn("r.reports_inserted=s.run_processed", close_sql)
+        self.assertEqual(close["status"], "SUCCESS")
+        self.assertIsNone(close["error_message"])
+        self.assertTrue(statements[1][0].startswith("UPDATE schedules"))
+
+    def test_save_run_inserts_a_row_when_no_run_is_open(self):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.rowcount = 0
+        started = datetime(2026, 10, 25, 12, 0, tzinfo=timezone.utc)
+
+        save_run(connection, 7, started, "ERROR", started, failure={"error": "Boom."})
+
+        statements = _statements(cursor)
+        self.assertEqual(len(statements), 3)
+        insert_sql, inserted = statements[1]
+        self.assertTrue(insert_sql.startswith("INSERT INTO scan_runs"))
+        self.assertEqual(inserted["started_at"], datetime(2026, 10, 25, 12, 0))
+        self.assertEqual(inserted["error_message"], "Boom.")
+
+    def test_history_keeps_unsupported_distinct_from_error(self):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.rowcount = 1
+        started = datetime(2026, 10, 25, 12, 0, tzinfo=timezone.utc)
+
+        save_run(
+            connection, 7, started, "UNSUPPORTED", started,
+            failure={"error": "Short.", "error_detail": "No spider for this URL"},
+        )
+
+        (_, close), (_, schedule) = _statements(cursor)
+        self.assertEqual(close["status"], "UNSUPPORTED")
+        self.assertEqual(schedule["last_status"], "ERROR")
+        # The history keeps the technical detail, not the table-cell sentence.
+        self.assertEqual(close["error_message"], "No spider for this URL")
+
 
 class RepositoryTests(unittest.TestCase):
 

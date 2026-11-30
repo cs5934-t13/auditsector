@@ -107,7 +107,7 @@ def _failure_columns(last_status, failure):
 
 
 def begin_run(connection, schedule_id, started_at):
-    """Mark a scan as started and reset its progress counters.
+    """Mark a scan as started, reset its progress counters, and open a history row.
 
     `current_run_started_at` is the "scanning" signal the UI polls for. Doing
     this before the crawl is what makes a long download phase visible: nothing
@@ -115,6 +115,23 @@ def begin_run(connection, schedule_id, started_at):
     """
     try:
         with connection.cursor() as cur:
+            cur.execute(
+                """UPDATE scan_runs
+                SET finished_at=UTC_TIMESTAMP(), status='ERROR',
+                    error_message=%(message)s
+                WHERE schedule_id=%(schedule_id)s AND finished_at IS NULL""",
+                {"message": "The run was interrupted before it finished.", "schedule_id": schedule_id},
+            )
+            cur.execute(
+                """INSERT INTO scan_runs (schedule_id, started_at)
+                VALUES (%(schedule_id)s, %(started_at)s)""",
+                {
+                    "schedule_id": schedule_id,
+                    "started_at": started_at.astimezone(timezone.utc).replace(
+                        tzinfo=None
+                    ),
+                },
+            )
             cur.execute(
                 """UPDATE schedules
                 SET current_run_started_at=%(started_at)s,
@@ -145,6 +162,52 @@ def record_run_total(connection, schedule_id, total):
     except Exception:
         connection.rollback()
         raise
+
+
+_RUN_COUNTERS = """
+    r.reports_found=COALESCE(s.run_total, 0),
+    r.reports_inserted=s.run_processed,
+    r.reports_failed=GREATEST(
+        CAST(s.run_downloaded AS SIGNED) - CAST(s.run_processed AS SIGNED), 
+        0
+    )
+"""
+
+def _close_scan_run(cur, schedule_id, started_at, status, error_message):
+    """Record the outcome on this schedule's open `scan_runs` row.
+
+    `status` is stored as given, so UNSUPPORTED stays distinguishable from an
+    ERROR in the history even though `schedules.last_run_status`
+    folds both into ERROR. When there is no open row (a caller that skipped
+    `begin_run`), a complete row is inserted instead, so a finished run is never
+    missing from the history.
+    """
+    params = {
+        "schedule_id": schedule_id,
+        "started_at": started_at,
+        "status": status,
+        "error_message": error_message,
+    }
+    cur.execute(
+        f"""UPDATE scan_runs r
+        JOIN schedules s ON s.schedule_id = r.schedule_id
+        SET r.finished_at=UTC_TIMESTAMP(), r.status=%(status)s,
+            r.error_message=%(error_message)s, {_RUN_COUNTERS}
+        WHERE r.schedule_id=%(schedule_id)s AND r.finished_at IS NULL""",
+        params,
+    )
+    if cur.rowcount == 0:
+        cur.execute(
+            """INSERT INTO scan_runs
+            (schedule_id, started_at, finished_at, status, error_message,
+            reports_found, reports_inserted, reports_failed)
+            SELECT s.schedule_id, %(started_at)s, UTC_TIMESTAMP(), %(status)s,
+                    %(error_message)s, COALESCE(s.run_total, 0), s.run_processed,
+                    GREATEST(CAST(s.run_downloaded AS SIGNED)
+                            - CAST(s.run_processed AS SIGNED), 0)
+            FROM schedules s WHERE s.schedule_id=%(schedule_id)s""",
+            params,
+        )
 
 
 # Six arguments is inherent: one row identity, three outcome fields, and the
@@ -192,6 +255,14 @@ def save_run(connection, schedule_id, started_at, status, next_run_at, *, failur
     # production.
     try:
         with connection.cursor() as cur:
+            # Before the schedules UPDATE below, which clears `run_total`.
+            _close_scan_run(
+                cur,
+                schedule_id,
+                utc(started_at),
+                status,
+                last_error_detail or last_error,
+            )
             cur.execute(
                 """UPDATE schedules SET last_run_at=%(started_at)s,
                 last_run_status=%(last_status)s,
@@ -203,7 +274,7 @@ def save_run(connection, schedule_id, started_at, status, next_run_at, *, failur
                 current_run_started_at=NULL,
                 run_total=NULL,
                 next_run_at=CASE WHEN scan_frequency='ARCHIVE' THEN NULL
-                                 ELSE %(next_run_at)s END
+                                ELSE %(next_run_at)s END
                 WHERE schedule_id=%(schedule_id)s""",
                 {
                     "started_at": utc(started_at),
