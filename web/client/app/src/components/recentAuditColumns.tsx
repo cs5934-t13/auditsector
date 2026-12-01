@@ -77,7 +77,14 @@ export const recentAuditColumns: GridColDef<RecentAuditRecord>[] = [
     // path boilerplate as often as it matches a real distinction. It sorts as
     // text, which groups reports by host, and that is the useful ordering.
     filterable: false,
-    valueGetter: (value: string) => sourceHost(value),
+    // The cell shows the host, but the column's value stays the full URL.
+    //
+    // This deliberately uses `renderCell` and NOT `valueGetter`/`valueFormatter`.
+    // MUI's CSV and Print serializers write `formattedValue`, which is what
+    // those two props change. Reducing the value there meant a download silently
+    // replaced every source link with a bare hostname — data loss, not a display
+    // choice. `renderCell` affects only what is painted, so the export keeps the
+    // URL it needs to be useful.
     renderCell: ({ row }) => {
       const host = sourceHost(row.audit_url);
       if (!host) return null;
