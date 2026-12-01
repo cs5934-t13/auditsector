@@ -3,6 +3,7 @@ import type { GridColDef } from '@mui/x-data-grid';
 import { Link as RouterLink } from 'react-router-dom';
 import RiskLevelChip from './RiskLevelChip';
 import TagLinks from './TagLinks';
+import { sourceHost } from './sourceUrl';
 import type { RecentAuditRecord } from '../content/recentReports';
 import { formatStoredDate, formatStoredDateTimeShort } from '../utils/formatDate';
 import { auditReportPath } from '../routes';
@@ -61,8 +62,38 @@ export const recentAuditColumns: GridColDef<RecentAuditRecord>[] = [
     flex: 1,
     minWidth: 170,
     sortable: false,
+    // Tags come from `audit_tags`, a many-to-many relation, so filtering them
+    // needs an EXISTS subquery the list endpoints do not offer. Marking the
+    // column non-filterable keeps the UI from implying it can.
+    filterable: false,
     renderCell: ({ row }) =>
       row.tags.length > 0 ? <TagLinks tags={row.tags} /> : null,
+  },
+  {
+    field: 'audit_url',
+    headerName: 'Source',
+    width: 200,
+    // A URL is not a searchable column: `contains` on a link matches scheme and
+    // path boilerplate as often as it matches a real distinction. It sorts as
+    // text, which groups reports by host, and that is the useful ordering.
+    filterable: false,
+    valueGetter: (value: string) => sourceHost(value),
+    renderCell: ({ row }) => {
+      const host = sourceHost(row.audit_url);
+      if (!host) return null;
+      return (
+        <Link
+          href={row.audit_url.trim()}
+          target="_blank"
+          // The report is a third-party document; `noopener` stops it touching
+          // this window, `noreferrer` keeps the referrer out of its logs.
+          rel="noopener noreferrer"
+          sx={BODY_LINK_SX}
+        >
+          {host}
+        </Link>
+      );
+    },
   },
   {
     field: 'audit_date',

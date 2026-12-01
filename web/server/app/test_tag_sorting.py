@@ -84,11 +84,12 @@ class TagAuditsSortEndpointTests(unittest.TestCase):
         seen = {}
         resolved = {"tag_id": 3, "name": "Inventory", "description": None, "boundary": None}
 
-        def fake_audit_page(segment, limit, offset, sort=None, order=None):
+        def fake_audit_page(segment, limit, offset, sort=None, order=None, filters=None):
             from services.tags.tags import order_clause
 
             seen["sort"] = sort
             seen["order"] = order
+            seen["filters"] = filters
             seen["clause"] = order_clause(sort, order)
             applied = {"sort": seen["clause"][1], "order": seen["clause"][2]}
             return resolved, [_audit_row()], 1, {}, applied

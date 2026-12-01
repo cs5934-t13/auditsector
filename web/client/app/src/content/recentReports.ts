@@ -16,4 +16,12 @@ export interface RecentAuditRecord {
   risk_level: 'INFO' | 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | null;
   /** Names of the tags attached to the report, ordered by name. */
   tags: readonly string[];
+  /**
+   * Link to the original audit document.
+   *
+   * Empty when the record has no source URL. The server normalizes a missing
+   * column to `""`, so the client has one empty case to render rather than
+   * having to distinguish `null`, `undefined`, and `""`.
+   */
+  audit_url: string;
 }

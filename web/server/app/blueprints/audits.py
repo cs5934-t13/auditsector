@@ -8,6 +8,7 @@ from flask import Blueprint, request
 
 import routing
 from auth import login_required
+from services import audit_filters
 from services.audits import audits as audit_service
 
 bp = Blueprint("audits", __name__)
@@ -24,14 +25,24 @@ def _invalid_pagination():
 @bp.route("/audits/recent", methods=["GET"])
 @login_required
 def get_recent_audits():
-    """Newest reports, paginated by record creation time."""
+    """Newest reports, paginated by record creation time.
+
+    Accepts the grid's filter model as `filter_field`/`filter_operator`/
+    `filter_value` triplets, so the Data Grid can run in `filterMode="server"`
+    without ever holding the full table.
+    """
     try:
         page, limit = routing.read_pagination_args()
     except ValueError:
         return _invalid_pagination()
 
     try:
-        rows, total_items = audit_service.recent(page, limit)
+        filters = audit_filters.from_args(request.args)
+    except ValueError as invalid:
+        return routing.error_response("INVALID_FILTER", str(invalid), 400)
+
+    try:
+        rows, total_items = audit_service.recent(page, limit, filters=filters)
     except pymysql.MySQLError:
         return routing.error_response(
             "INTERNAL_SERVER_ERROR",

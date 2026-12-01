@@ -8,13 +8,14 @@ import Container from '@mui/material/Container';
 import Skeleton from '@mui/material/Skeleton';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import type { GridPaginationModel, GridSortModel } from '@mui/x-data-grid';
+import type { GridFilterModel, GridPaginationModel, GridSortModel } from '@mui/x-data-grid';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import RecentReportsTable from '../components/RecentReportsTable';
 import PageSection from '../components/PageSection';
 import Prose from '../components/Prose';
 import SectionPanel from '../components/SectionPanel';
 import TagRuleText from '../components/TagRuleText';
+import { filterKey, hasFilters } from '../api/auditFilters';
 import {
   fetchTagAudits,
   fetchTags,
@@ -66,6 +67,9 @@ type LoadResult =
     }
   | { key: string; error: TagsApiError; rows?: never };
 
+/** No filters. A module constant so the empty model keeps a stable identity. */
+const NO_FILTERS: GridFilterModel = { items: [] };
+
 /**
  * Tag detail page: every audit report carrying one tag.
  *
@@ -86,10 +90,14 @@ export default function TagPage() {
   // The grid's sort model is controlled, so the header arrows always reflect
   // what the server actually applied.
   const [sortModel, setSortModel] = useState<GridSortModel>(DEFAULT_SORT);
+  // Filtering is server-side: the grid only holds one page, so a local filter
+  // would search 20 rows and then report the unfiltered total underneath.
+  const [filterModel, setFilterModel] = useState<GridFilterModel>(NO_FILTERS);
 
   const { page, pageSize } = paginationModel;
   const { sort, order } = sortParams(sortModel);
-  const requestKey = `${tagname}:${page}:${pageSize}:${sort}:${order}:${attempt}`;
+  const filters = filterKey(filterModel);
+  const requestKey = `${tagname}:${page}:${pageSize}:${sort}:${order}:${filters}:${attempt}`;
   const current = result?.key === requestKey ? result : null;
   const loading = current === null;
 
@@ -99,7 +107,7 @@ export default function TagPage() {
 
     fetchTagAudits(
       tagname,
-      { page: page + 1, limit: pageSize, sort, order },
+      { page: page + 1, limit: pageSize, sort, order, filterModel },
       { signal: controller.signal },
     )
       .then((response) => {
@@ -134,7 +142,7 @@ export default function TagPage() {
       ignore = true;
       controller.abort();
     };
-  }, [tagname, page, pageSize, sort, order, requestKey]);
+  }, [tagname, page, pageSize, sort, order, requestKey, filterModel]);
 
   const retry = useCallback(() => {
     setResult(null);
@@ -158,6 +166,19 @@ export default function TagPage() {
     setPaginationModel({ page: 0, pageSize });
   }
 
+  /**
+   * Applies a new filter and returns to the first page.
+   *
+   * Page 3 of the unfiltered list is almost certainly past the end of the
+   * filtered one. The server would answer with an empty page and real totals,
+   * and the step-back below would land on page 1 anyway — going there directly
+   * avoids a wasted round trip and a visible flash of an empty table.
+   */
+  function changeFilter(next: GridFilterModel) {
+    setFilterModel(next.items.length > 0 ? next : NO_FILTERS);
+    setPaginationModel({ page: 0, pageSize });
+  }
+
   // A tag that does not exist is a page-level state, not a table error.
   if (current?.error?.notFound) {
     return <UnknownTag segment={tagname} />;
@@ -166,6 +187,9 @@ export default function TagPage() {
   const tagName = current?.rows ? current.tagName : tagNameFromSegment(tagname);
   const rows = current?.rows ?? [];
   const total = current?.rows ? current.total : 0;
+  // "carries this tag" would be wrong once a filter is applied: the number is
+  // now the subset matching the filter, not every report with the tag.
+  const filtered = hasFilters(filterModel);
 
   return (
     <Container maxWidth="lg">
@@ -218,9 +242,15 @@ export default function TagPage() {
                 color="text.secondary"
                 sx={{ mb: 3, maxWidth: 720 }}
               >
-                {total === 1
-                  ? '1 audit report carries this tag.'
-                  : `${total} audit reports carry this tag.`}
+                {total === 0
+                  ? null
+                  : total === 1
+                    ? filtered
+                      ? '1 audit report matches this filter.'
+                      : '1 audit report carries this tag.'
+                    : filtered
+                      ? `${total} audit reports match this filter.`
+                      : `${total} audit reports carry this tag.`}
               </Typography>
             )
           )}
@@ -251,6 +281,8 @@ export default function TagPage() {
               onPaginationModelChange={changePage}
               sortModel={sortModel}
               onSortModelChange={changeSort}
+              filterModel={filterModel}
+              onFilterModelChange={changeFilter}
             />
           )}
         </Box>

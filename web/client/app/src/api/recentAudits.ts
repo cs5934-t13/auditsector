@@ -6,7 +6,9 @@ import {
   isRecord,
   type Pagination,
 } from './auditRow.ts';
+import { appendFilters } from './auditFilters.ts';
 import type { RecentAuditRecord } from '../content/recentReports.ts';
+import type { GridFilterModel } from '@mui/x-data-grid';
 
 export interface RecentAuditsResponse {
   data: RecentAuditRecord[];
@@ -65,7 +67,11 @@ function requestFailure(timeout: AbortSignal, signal: AbortSignal): RecentAudits
 }
 
 export async function fetchRecentAudits(
-  { page = 1, limit = 20 }: { page?: number; limit?: number } = {},
+  {
+    page = 1,
+    limit = 20,
+    filterModel,
+  }: { page?: number; limit?: number; filterModel?: GridFilterModel } = {},
   { fetcher = fetch, timeoutMs = 15_000, signal }: RequestOptions = {},
 ): Promise<RecentAuditsResponse> {
   if (!isNonnegativeInteger(page) || page < 1
@@ -78,6 +84,7 @@ export async function fetchRecentAudits(
   const timeout = AbortSignal.timeout(timeoutMs);
   const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const query = new URLSearchParams({ page: String(page), limit: String(limit) });
+  appendFilters(query, filterModel);
   let response: Response;
   try {
     if (requestSignal.aborted) throw requestSignal.reason;
@@ -118,5 +125,12 @@ export async function fetchRecentAudits(
       code: 'UNEXPECTED_RESPONSE',
     });
   }
-  return body;
+
+  // A database without the `audit_url` column returns rows lacking it. The
+  // validator tolerates that, so normalize here rather than leaving `undefined`
+  // under a type that promises a string. An empty URL renders as "no source".
+  return {
+    ...body,
+    data: body.data.map((row) => ({ ...row, audit_url: row.audit_url ?? '' })),
+  };
 }

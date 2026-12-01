@@ -8,6 +8,7 @@ import unicodedata
 from urllib.parse import unquote
 
 import db
+from services import audit_filters
 
 
 def slugify(value):
@@ -182,7 +183,7 @@ def order_clause(sort=None, order=None):
     return sql, column, direction
 
 
-def audit_page(segment, limit, offset, sort=None, order=None):
+def audit_page(segment, limit, offset, sort=None, order=None, filters=None):
     """One page of reports for a tag URL segment.
 
     Resolving the tag, counting, paging, and collecting the per-row tag names
@@ -192,6 +193,11 @@ def audit_page(segment, limit, offset, sort=None, order=None):
     `sort`/`order` are applied through `order_clause`, which whitelists both and
     falls back to the default rather than rejecting a mistyped value.
 
+    `filters` are `audit_filters.Filter` items, applied to both the count and the
+    page so `total_items` describes the filtered set. The tag restriction and
+    the filters are combined with `AND`, so a filter can only ever narrow the
+    tag's reports — it can never pull in reports from outside the tag.
+
     Returns `(None, None, None, None, None)` when no tag matches, otherwise
     `(tag_row, rows, total_items, tags_by_audit, applied)` where `applied` is
     `{"sort": ..., "order": ...}` for the ordering actually used.
@@ -199,6 +205,8 @@ def audit_page(segment, limit, offset, sort=None, order=None):
     wanted = slugify(unquote(segment))
     if not wanted:
         return None, None, None, None, None
+
+    where, filter_params = audit_filters.where_clause(filters, alias="a")
 
     conn = db.get_db_connection()
     with conn, conn.cursor() as cur:
@@ -225,14 +233,27 @@ def audit_page(segment, limit, offset, sort=None, order=None):
         else:
             resolved["boundary"] = None
 
-        cur.execute(
-            """
+        # The filter columns live on `audit_headers`, so the count needs the
+        # same join the page query uses whenever there is anything to filter.
+        if where:
+            cur.execute(
+                """
+                SELECT COUNT(*) AS total_items
+                FROM audit_tags AS at
+                JOIN audit_headers AS a ON a.audit_id = at.audit_id
+                WHERE at.tag_id = %s
+                """ + where + ";",
+                (resolved["tag_id"], *filter_params),
+            )
+        else:
+            cur.execute(
+                """
                 SELECT COUNT(*) AS total_items
                 FROM audit_tags
                 WHERE tag_id = %s;
                 """,
-            (resolved["tag_id"],),
-        )
+                (resolved["tag_id"],),
+            )
         total_items = cur.fetchone()["total_items"]
 
         # Resolved outside the page branch: an offset past the end returns no
@@ -245,14 +266,15 @@ def audit_page(segment, limit, offset, sort=None, order=None):
             cur.execute(
                 f"""
                     SELECT a.audit_id, a.title, a.audit_date, a.created_at,
-                           a.risk_level
+                           a.risk_level, a.audit_url
                     FROM audit_tags AS at
                     JOIN audit_headers AS a ON a.audit_id = at.audit_id
                     WHERE at.tag_id = %s
+                    """ + where + f"""
                     ORDER BY {clause}
                     LIMIT %s OFFSET %s;
                     """,
-                (resolved["tag_id"], limit, offset),
+                (resolved["tag_id"], *filter_params, limit, offset),
             )
             rows = cur.fetchall()
 

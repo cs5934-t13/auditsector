@@ -8,6 +8,8 @@ here so `blueprints/audits.py` can stay transport-only.
 from datetime import date, timedelta
 
 import db
+from services import audit_filters
+from services.audit_filters import RISK_LEVELS
 from services.tags import tags as tag_service
 
 VALID_INTERVALS = {"DAY", "WEEK", "MONTH"}
@@ -29,8 +31,6 @@ _BUCKET_EXPRESSIONS = {
     "WEEK": "DATE_SUB(DATE({column}), INTERVAL WEEKDAY({column}) DAY)",
     "MONTH": "DATE_FORMAT({column}, '%%Y-%%m-01')",
 }
-
-RISK_LEVELS = ("INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL")
 
 
 # --- Bucket arithmetic -----------------------------------------------------
@@ -251,21 +251,27 @@ def scan_activity(interval, start, end_exclusive, buckets):
     ]
 
 
-def recent(page, limit):
+def recent(page, limit, filters=None):
     """Newest reports, one page, ordered by record creation.
 
     Returns `(rows, total_items)`. Each row gains a `tags` list from a single
     extra query for the whole page rather than one query per row.
+
+    `filters` are `audit_filters.Filter` items. They narrow both the count and
+    the page, so `total_items` stays the number of *matching* reports and the
+    pager cannot advertise pages that the filter empties.
     """
     offset = (page - 1) * limit
+    where, params = audit_filters.where_clause(filters, alias="")
 
     conn = db.get_db_connection()
     with conn:
         with conn.cursor() as cur:
-            cur.execute("""
-                SELECT COUNT(*) AS total_items
-                FROM audit_headers;
-            """)
+            cur.execute(
+                "SELECT COUNT(*) AS total_items FROM audit_headers"
+                f" WHERE 1 = 1{where};",
+                params,
+            )
             total_items = cur.fetchone()["total_items"]
 
             if offset >= total_items:
@@ -273,12 +279,15 @@ def recent(page, limit):
 
             cur.execute(
                 """
-                SELECT audit_id, title, audit_date, created_at, risk_level
+                SELECT audit_id, title, audit_date, created_at, risk_level,
+                       audit_url
                 FROM audit_headers
+                WHERE 1 = 1
+                """ + where + """
                 ORDER BY created_at DESC, audit_id DESC
                 LIMIT %s OFFSET %s;
                 """,
-                (limit, offset),
+                (*params, limit, offset),
             )
             rows = cur.fetchall()
 
@@ -399,6 +408,10 @@ def serialize_row(row, tags):
 
     `GET /audits/recent` and `GET /tags/<tag>/audits` return the same row shape,
     so the serialization lives here to keep the two responses from drifting.
+
+    `audit_url` comes from the scheduler/fetcher migration, so it may be absent
+    from an older database's rows; it is normalized to `""` there, matching the
+    detail endpoint's treatment of the same column.
     """
     return {
         "audit_id": row["audit_id"],
@@ -406,5 +419,6 @@ def serialize_row(row, tags):
         "audit_date": row["audit_date"].isoformat(timespec="seconds"),
         "created_at": row["created_at"].isoformat(timespec="seconds"),
         "risk_level": row["risk_level"],
+        "audit_url": row.get("audit_url") or "",
         "tags": tags,
     }
