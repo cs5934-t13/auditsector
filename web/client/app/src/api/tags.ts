@@ -51,7 +51,12 @@ export interface ResolvedTag extends TagRule {
 }
 
 /** Columns `GET /tags/<tag>/audits` can order by. */
-export type TagAuditSort = 'title' | 'audit_date' | 'created_at' | 'risk_level';
+export type TagAuditSort =
+  | 'title'
+  | 'audit_url'
+  | 'audit_date'
+  | 'created_at'
+  | 'risk_level';
 export type SortOrder = 'asc' | 'desc';
 
 export interface TagAuditsSort {

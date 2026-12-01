@@ -35,8 +35,22 @@ RISK_LEVELS = ("INFO", "LOW", "MEDIUM", "HIGH", "CRITICAL")
 #: so filtering it needs an `EXISTS` subquery rather than a `WHERE`. The client
 #: marks that column non-filterable instead of offering a control the API
 #: cannot honour.
+#:
+#: `audit_url` is filterable as *text*: `contains` matches the host, `startsWith`
+#: matches a site, and so on. Matches are literal substrings, so the scheme is
+#: part of what a `startsWith` search sees (`startsWith "https://city.gov"`).
 FILTERABLE = {
     "title": (
+        "contains",
+        "doesNotContain",
+        "equals",
+        "doesNotEqual",
+        "startsWith",
+        "endsWith",
+        "isEmpty",
+        "isNotEmpty",
+    ),
+    "audit_url": (
         "contains",
         "doesNotContain",
         "equals",
@@ -126,8 +140,8 @@ def _coerce(field, operator, value):
     if field in ("audit_date", "created_at"):
         return _parse_date(text, field)
 
-    # `title`: keep the value as given. Trimming would make `startsWith " "`
-    # impossible and silently change what a user typed.
+    # `title` and `audit_url`: keep the value as given. Trimming would make
+    # `startsWith " "` impossible and silently change what a user typed.
     return text
 
 
@@ -228,7 +242,7 @@ def where_clause(filters, alias="a"):
         operator = item.operator
         value = item.value
 
-        if item.field == "title":
+        if item.field in ("title", "audit_url"):
             if operator == "isEmpty":
                 clauses.append(f"({column} = '')")
             elif operator == "isNotEmpty":

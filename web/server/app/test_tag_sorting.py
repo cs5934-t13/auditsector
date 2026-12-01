@@ -22,7 +22,7 @@ class OrderClauseTests(unittest.TestCase):
         self.assertIn("a.audit_date DESC", sql)
 
     def test_each_sortable_column(self):
-        for column in ("title", "audit_date", "created_at", "risk_level"):
+        for column in ("title", "audit_url", "audit_date", "created_at", "risk_level"):
             with self.subTest(column=column):
                 sql, sort, order = order_clause(column, "asc")
                 self.assertEqual((sort, order), (column, "asc"))
@@ -123,6 +123,60 @@ class TagAuditsSortEndpointTests(unittest.TestCase):
         self.assertEqual(
             response.get_json()["sort"], {"sort": "audit_date", "order": "desc"}
         )
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class SortableColumnContractTests(unittest.TestCase):
+    """The grid offers a sort control for every column it can sort.
+
+    A column that is sortable in the UI but absent from `_SORT_ORDERS` fails
+    silently: `order_clause` falls back to the default, so the header arrow moves
+    and the rows do not. That is exactly how the `audit_url` column shipped
+    broken, so the two lists are pinned together here.
+
+    The client's `SORTABLE` list in `pages/TagPage.tsx` and `TagAuditSort` in
+    `api/tags.ts` are the other halves of this contract.
+    """
+
+    #: Columns the client's grids let a user sort, and therefore what the server
+    #: must accept. `tags` is excluded: the column is `sortable: false`.
+    CLIENT_SORTABLE = frozenset(
+        {"title", "audit_url", "risk_level", "audit_date", "created_at"}
+    )
+
+    def test_every_client_sortable_column_is_accepted(self):
+        from services.tags.tags import _SORT_ORDERS
+
+        missing = self.CLIENT_SORTABLE - set(_SORT_ORDERS)
+        self.assertEqual(
+            missing,
+            set(),
+            f"sortable in the UI but not in _SORT_ORDERS: {sorted(missing)}",
+        )
+
+    def test_no_server_column_is_unreachable_from_the_ui(self):
+        from services.tags.tags import _SORT_ORDERS
+
+        extra = set(_SORT_ORDERS) - self.CLIENT_SORTABLE
+        self.assertEqual(
+            extra,
+            set(),
+            f"accepted by the API but not offered in the UI: {sorted(extra)}",
+        )
+
+    def test_a_sortable_column_actually_changes_the_clause(self):
+        """A whitelisted column must not collapse to the default ordering."""
+        from services.tags.tags import DEFAULT_SORT, order_clause
+
+        for column in self.CLIENT_SORTABLE - {DEFAULT_SORT[0]}:
+            with self.subTest(column=column):
+                sql, applied, _ = order_clause(column, "asc")
+                self.assertEqual(applied, column)
+                # It orders by its own column, not the default one.
+                self.assertIn(f"a.{column} " if column != "risk_level" else "FIELD(", sql)
 
 
 if __name__ == "__main__":

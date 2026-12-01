@@ -33,7 +33,7 @@ display casing instead of guessing it from the URL.
 |---|---|---|---|---|
 | `page` | integer | No | `1` | Page number to return. Must be 1 or greater. |
 | `limit` | integer | No | `20` | Number of reports per page. Must be between 1 and 100. |
-| `sort` | enum | No | `audit_date` | Column to order by: `title`, `risk_level`, `audit_date`, or `created_at`. |
+| `sort` | enum | No | `audit_date` | Column to order by: `title`, `audit_url`, `risk_level`, `audit_date`, or `created_at`. |
 | `order` | enum | No | `desc` | `asc` or `desc`, case-insensitive. |
 | `filter_field` | string | No | — | Column to filter on. Repeatable; see [Filtering](#filtering). |
 | `filter_operator` | string | No | — | Operator for the matching `filter_field`. Repeatable. |
@@ -63,6 +63,7 @@ GET /tags/inventory/audits?filter_field=risk_level&filter_operator=is&filter_val
 | `filter_field` | Supported `filter_operator` values |
 |---|---|
 | `title` | `contains`, `doesNotContain`, `equals`, `doesNotEqual`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty` |
+| `audit_url` | `contains`, `doesNotContain`, `equals`, `doesNotEqual`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty` |
 | `risk_level` | `is`, `not`, `isEmpty`, `isNotEmpty` |
 | `audit_date` | `is`, `after`, `onOrAfter`, `before`, `onOrBefore` |
 | `created_at` | `is`, `after`, `onOrAfter`, `before`, `onOrBefore` |
@@ -71,6 +72,11 @@ Unlike `sort`, a bad filter **does** return `400` (`INVALID_FILTER`): quietly
 ignoring it would show unfiltered reports under a filter the user believes is
 active. `tags` is not filterable — it is a relation, not a column — so the
 client marks that column non-filterable.
+
+`audit_url` filters as literal text against the stored URL, which is what makes
+a host search work in the UI: the column *displays* `seattle.gov`, and
+`contains "seattle.gov"` matches any report from that host. The value compared is
+the full URL, so `startsWith` sees the scheme (`startsWith "https://"`).
 
 ## Sort Order
 

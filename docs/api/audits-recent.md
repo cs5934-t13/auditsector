@@ -70,6 +70,7 @@ are user text: titles contain colons and commas, and dates contain colons.
 | `filter_field` | Supported `filter_operator` values |
 |---|---|
 | `title` | `contains`, `doesNotContain`, `equals`, `doesNotEqual`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty` |
+| `audit_url` | `contains`, `doesNotContain`, `equals`, `doesNotEqual`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty` |
 | `risk_level` | `is`, `not`, `isEmpty`, `isNotEmpty` |
 | `audit_date` | `is`, `after`, `onOrAfter`, `before`, `onOrBefore` |
 | `created_at` | `is`, `after`, `onOrAfter`, `before`, `onOrBefore` |

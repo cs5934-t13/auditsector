@@ -516,3 +516,42 @@ class SourceUrlInListResponsesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SourceUrlFilterTests(unittest.TestCase):
+    """`audit_url` filters as literal text, which is how a host search works.
+
+    The column shows only the host, so a user searching for a city types
+    `seattle.gov`; matching that against the stored URL is what makes the
+    control meaningful.
+    """
+
+    def test_contains_matches_a_host_substring(self):
+        filters = from_args(_triplets(("audit_url", "contains", "seattle.gov")))
+        sql, params = where_clause(filters, alias="a")
+        self.assertIn("a.audit_url LIKE %s", sql)
+        self.assertEqual(params, ("%seattle.gov%",))
+
+    def test_starts_with_sees_the_scheme(self):
+        """Documented behaviour: `startsWith` includes whatever the user typed."""
+        filters = from_args(_triplets(("audit_url", "startsWith", "https://")))
+        _, params = where_clause(filters)
+        self.assertEqual(params, ("https://%",))
+
+    def test_like_metacharacters_in_a_url_are_escaped(self):
+        filters = from_args(_triplets(("audit_url", "contains", "a_b%c")))
+        _, params = where_clause(filters)
+        self.assertEqual(params, ("%a\\_b\\%c%",))
+
+    def test_empty_urls_are_distinguishable(self):
+        """A report with no source must be findable, not just rendered blank."""
+        sql, params = where_clause(from_args(_triplets(("audit_url", "isEmpty"))))
+        self.assertIn("a.audit_url = ''", sql)
+        self.assertEqual(params, ())
+
+        sql, _ = where_clause(from_args(_triplets(("audit_url", "isNotEmpty"))))
+        self.assertIn("a.audit_url <> ''", sql)
+
+    def test_rejects_an_operator_it_does_not_support(self):
+        with self.assertRaises(ValueError):
+            from_args(_triplets(("audit_url", "after", "2026-01-01")))

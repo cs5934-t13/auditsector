@@ -150,6 +150,7 @@ def resolve(segment):
 #: Risk sorts by enum position, not alphabetically, so HIGH is above LOW.
 _SORT_ORDERS = {
     "title": "a.title",
+    "audit_url": "a.audit_url",
     "audit_date": "a.audit_date",
     "created_at": "a.created_at",
     "risk_level": "FIELD(a.risk_level, 'INFO', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL')",

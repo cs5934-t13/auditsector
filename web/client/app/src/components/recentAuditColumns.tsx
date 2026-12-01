@@ -73,10 +73,10 @@ export const recentAuditColumns: GridColDef<RecentAuditRecord>[] = [
     field: 'audit_url',
     headerName: 'Source',
     width: 200,
-    // A URL is not a searchable column: `contains` on a link matches scheme and
-    // path boilerplate as often as it matches a real distinction. It sorts as
-    // text, which groups reports by host, and that is the useful ordering.
-    filterable: false,
+    // Sorts on the stored URL, so reports group by host — the useful ordering
+    // for a source column. Filtering is literal substring matching on the URL,
+    // so `contains "seattle.gov"` finds one city's reports.
+    //
     // The cell shows the host, but the column's value stays the full URL.
     //
     // This deliberately uses `renderCell` and NOT `valueGetter`/`valueFormatter`.

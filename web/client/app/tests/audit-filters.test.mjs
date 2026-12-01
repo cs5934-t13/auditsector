@@ -144,8 +144,12 @@ test('hasFilters ignores what the server would reject', () => {
 
 test('the filterable column list matches what the columns offer', () => {
   // Guards against a column being filterable in the UI but rejected by the API.
-  assert.deepEqual([...FILTERABLE_FIELDS], ['title', 'risk_level', 'audit_date', 'created_at']);
+  assert.deepEqual(
+    [...FILTERABLE_FIELDS],
+    ['title', 'audit_url', 'risk_level', 'audit_date', 'created_at'],
+  );
   assert.equal(isFilterableField('tags'), false);
   assert.equal(isFilterableField('password_hash'), false);
+  assert.equal(isFilterableField('audit_url'), true);
   assert.equal(isFilterableField('title'), true);
 });

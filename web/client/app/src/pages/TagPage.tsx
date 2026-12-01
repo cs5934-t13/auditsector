@@ -31,6 +31,7 @@ import { BODY_LINK_SX } from '../theme';
 /** Columns the tag-audits endpoint can order by. Mirrors `TagAuditSort`. */
 const SORTABLE: readonly TagAuditSort[] = [
   'title',
+  'audit_url',
   'risk_level',
   'audit_date',
   'created_at',

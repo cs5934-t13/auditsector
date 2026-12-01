@@ -18,6 +18,7 @@ import type { GridFilterModel } from '@mui/x-data-grid';
 /** Columns the filter endpoints accept. Mirrors `FILTERABLE` on the server. */
 export const FILTERABLE_FIELDS = [
   'title',
+  'audit_url',
   'risk_level',
   'audit_date',
   'created_at',
