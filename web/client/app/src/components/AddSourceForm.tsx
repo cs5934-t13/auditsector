@@ -12,6 +12,7 @@ type AddSourceFormProps = {
   onCancel?: () => void
   submitLabel?: string
   disabled?: boolean
+  submitDisabled?: boolean
   onChange?: () => void
   renderExtraFields?: (isDisabled: boolean) => ReactNode
 }
@@ -21,6 +22,7 @@ export default function AddSourceForm({
   onCancel,
   submitLabel = 'Add source',
   disabled = false,
+  submitDisabled = false,
   onChange,
   renderExtraFields,
 }: AddSourceFormProps) {
@@ -41,7 +43,7 @@ export default function AddSourceForm({
       aria-busy={isSubmitting}
       onSubmit={async (event) => {
         event.preventDefault()
-        if (disabled || submittingRef.current) return
+        if (disabled || submitDisabled || submittingRef.current) return
         setTouched(true)
         setSubmissionError('')
 
@@ -84,9 +86,9 @@ export default function AddSourceForm({
         helperText={showError ? validationError : 'Enter the address of an audit source.'}
       />
       {renderExtraFields?.(disabled || isSubmitting)}
-      {submissionError && <Alert severity="error">{submissionError}</Alert>}
+      {submissionError && !submitDisabled && <Alert severity="error">{submissionError}</Alert>}
       <Stack direction="row" spacing={2}>
-        <Button type="submit" variant="contained" disabled={disabled || isSubmitting}>
+        <Button type="submit" variant="contained" disabled={disabled || submitDisabled || isSubmitting}>
           {isSubmitting ? 'Submitting…' : submitLabel}
         </Button>
         <Button
