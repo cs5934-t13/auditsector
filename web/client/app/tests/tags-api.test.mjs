@@ -20,6 +20,7 @@ const audit = {
   audit_date: '2026-09-15T00:00:00',
   created_at: '2026-11-04T10:00:00',
   risk_level: 'MEDIUM',
+  audit_url: 'https://example.gov/reports/fy2026.pdf',
   tags: ['Information Technology'],
 };
 
@@ -291,4 +292,64 @@ test('detail response tolerates a tag without a boundary', async () => {
   delete body.tag.boundary;
   const result = await fetchTagAudits('x', {}, options(body));
   assert.equal(result.tag.boundary, null);
+});
+
+// --- Server-side filtering ------------------------------------------------
+
+test('fetchTagAudits sends filters after the sort', async () => {
+  await fetchTagAudits(
+    'inventory',
+    {
+      sort: 'title',
+      order: 'asc',
+      filterModel: { items: [{ field: 'risk_level', operator: 'is', value: 'HIGH' }] },
+    },
+    {
+      fetcher: async (path) => {
+        assert.equal(
+          path,
+          '/api/tags/inventory/audits?page=1&limit=20&sort=title&order=asc'
+            + '&filter_field=risk_level&filter_operator=is&filter_value=HIGH',
+        );
+        return json(tagBody());
+      },
+    },
+  );
+});
+
+test('fetchTagAudits sends a valueless operator without a value', async () => {
+  await fetchTagAudits(
+    'inventory',
+    { filterModel: { items: [{ field: 'risk_level', operator: 'isEmpty' }] } },
+    {
+      fetcher: async (path) => {
+        assert.equal(
+          path,
+          '/api/tags/inventory/audits?page=1&limit=20'
+            + '&filter_field=risk_level&filter_operator=isEmpty',
+        );
+        return json(tagBody());
+      },
+    },
+  );
+});
+
+test('fetchTagAudits omits filters when the model is empty', async () => {
+  await fetchTagAudits('inventory', { filterModel: { items: [] } }, {
+    fetcher: async (path) => {
+      assert.equal(path, '/api/tags/inventory/audits?page=1&limit=20');
+      return json(tagBody());
+    },
+  });
+});
+
+test('a filtered page still validates against its own totals', async () => {
+  // 3 matching reports, one page: the count must describe the filtered set.
+  const filtered = tagBody([audit], 1, 20, 1);
+  const result = await fetchTagAudits(
+    'inventory',
+    { filterModel: { items: [{ field: 'title', operator: 'contains', value: 'a' }] } },
+    options(filtered),
+  );
+  assert.equal(result.pagination.total_items, 1);
 });

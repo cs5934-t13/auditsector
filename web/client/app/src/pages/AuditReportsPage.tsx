@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
-import type { GridPaginationModel } from '@mui/x-data-grid';
+import type { GridFilterModel, GridPaginationModel } from '@mui/x-data-grid';
 import { fetchRecentAudits, RecentAuditsApiError, type RecentAuditsResponse } from '../api/recentAudits';
+import { filterKey } from '../api/auditFilters';
 import { useAuth } from '../auth/AuthContext';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
@@ -82,17 +83,22 @@ type LoadResult =
   | { requestKey: string; data: RecentAuditsResponse; error?: never }
   | { requestKey: string; error: RecentAuditsApiError; data?: never };
 
+/** No filters. A module constant so the empty model keeps a stable identity. */
+const NO_FILTERS: GridFilterModel = { items: [] };
+
 function RecentReportsSection() {
   const { signOut } = useAuth();
   const [paginationModel, setPaginationModel] = useState<GridPaginationModel>({
     page: 0,
     pageSize: 20,
   });
+  const [filterModel, setFilterModel] = useState<GridFilterModel>(NO_FILTERS);
   const [rowCount, setRowCount] = useState(0);
   const [requestVersion, setRequestVersion] = useState(0);
   const [result, setResult] = useState<LoadResult | null>(null);
   const { page, pageSize } = paginationModel;
-  const requestKey = `${page}:${pageSize}:${requestVersion}`;
+  const filters = filterKey(filterModel);
+  const requestKey = `${page}:${pageSize}:${filters}:${requestVersion}`;
   const currentResult = result?.requestKey === requestKey ? result : null;
   const loading = currentResult === null;
   const error = currentResult?.error;
@@ -100,7 +106,10 @@ function RecentReportsSection() {
   useEffect(() => {
     const controller = new AbortController();
     let ignore = false;
-    fetchRecentAudits({ page: page + 1, limit: pageSize }, { signal: controller.signal })
+    fetchRecentAudits(
+      { page: page + 1, limit: pageSize, filterModel },
+      { signal: controller.signal },
+    )
       .then((data) => {
         if (ignore) return;
         setRowCount(data.pagination.total_items);
@@ -121,13 +130,20 @@ function RecentReportsSection() {
       ignore = true;
       controller.abort();
     };
-  }, [page, pageSize, requestKey]);
+  }, [page, pageSize, requestKey, filterModel]);
 
   function changePage(next: GridPaginationModel) {
     const nextPage = next.pageSize === pageSize ? next.page : 0;
     if (page === nextPage && pageSize === next.pageSize) return;
     setPaginationModel({ page: nextPage, pageSize: next.pageSize });
     // Returning quickly to an earlier page is still a new request.
+    setRequestVersion((value) => value + 1);
+  }
+
+  /** A new filter always starts at the first page of the new result set. */
+  function changeFilter(next: GridFilterModel) {
+    setFilterModel(next.items.length > 0 ? next : NO_FILTERS);
+    setPaginationModel({ page: 0, pageSize });
     setRequestVersion((value) => value + 1);
   }
 
@@ -160,6 +176,8 @@ function RecentReportsSection() {
           loading={loading}
           paginationModel={paginationModel}
           onPaginationModelChange={changePage}
+          filterModel={filterModel}
+          onFilterModelChange={changeFilter}
         />
       )}
     </SectionPanel>

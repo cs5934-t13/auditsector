@@ -38,6 +38,9 @@ Results are not filtered by user or organization for the MVP.
 |---|---|---:|---:|---|
 | `page` | integer | No | `1` | Page number to return. Must be 1 or greater. |
 | `limit` | integer | No | `20` | Number of audit records per page. Must be between 1 and 100. |
+| `filter_field` | string | No | — | Column to filter on. Repeatable; see [Filtering](#filtering). |
+| `filter_operator` | string | No | — | Operator for the matching `filter_field`. Repeatable. |
+| `filter_value` | string | No | — | Value for the matching filter. Omitted for `isEmpty`/`isNotEmpty`. |
 
 An omitted parameter uses its default. A supplied value that is empty, is not an integer, or is outside its allowed range returns `400 Bad Request`.
 
@@ -46,6 +49,48 @@ An omitted parameter uses its default. A supplied value that is empty, is not an
 ```http
 GET /audits/recent?page=1&limit=20
 ```
+
+## Filtering
+
+Filters narrow both the page and the reported totals, so `pagination.total_items`
+is the number of *matching* records and the pager never advertises a page the
+filter empties.
+
+Filters arrive as three parallel, repeated query parameters — one entry per
+filter, in order:
+
+```http
+GET /audits/recent?filter_field=title&filter_operator=contains&filter_value=procurement
+    &filter_field=risk_level&filter_operator=is&filter_value=HIGH
+```
+
+Parallel lists rather than a packed `field:operator:value` string because values
+are user text: titles contain colons and commas, and dates contain colons.
+
+| `filter_field` | Supported `filter_operator` values |
+|---|---|
+| `title` | `contains`, `doesNotContain`, `equals`, `doesNotEqual`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty` |
+| `audit_url` | `contains`, `doesNotContain`, `equals`, `doesNotEqual`, `startsWith`, `endsWith`, `isEmpty`, `isNotEmpty` |
+| `risk_level` | `is`, `not`, `isEmpty`, `isNotEmpty` |
+| `audit_date` | `is`, `after`, `onOrAfter`, `before`, `onOrBefore` |
+| `created_at` | `is`, `after`, `onOrAfter`, `before`, `onOrBefore` |
+
+Notes:
+
+- `tags` is **not** filterable. Tags come from `audit_tags`, a many-to-many
+  relation, so filtering them needs an `EXISTS` subquery rather than a `WHERE`
+  on a column. The client marks the column non-filterable instead of offering a
+  control the API cannot honour.
+- Unlike `sort`, an unknown filter is a `400`, not a fallback. Ignoring a filter
+  would return unfiltered rows under a filter the user believes is active.
+- `risk_level` is case-insensitive on input and must be one of `INFO`, `LOW`,
+  `MEDIUM`, `HIGH`, `CRITICAL`. `not` deliberately includes reports with no risk
+  level: an unclassified report is not `HIGH`.
+- Date operators accept `YYYY-MM-DD` or the stored `YYYY-MM-DDTHH:MM:SS`. `is`
+  is exact equality, which on a `DATETIME` column means the same instant rather
+  than the same day.
+- `title` matching escapes `%` and `_`, so `100%_off` is literal text rather
+  than a wildcard pattern.
 
 ## Sort Order
 
@@ -67,6 +112,7 @@ Each item in `data` contains:
 | `audit_date` | string | `audit_headers.audit_date` | Publication date of the report, read from the PDF. |
 | `created_at` | string | `audit_headers.created_at` | Date and time the audit record was inserted. |
 | `risk_level` | string or `null` | `audit_headers.risk_level` | `INFO`, `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`, or `null` when unclassified. |
+| `audit_url` | string | `audit_headers.audit_url` | Link to the original audit document. Empty (`""`) when none was recorded. |
 
 `risk_level` reflects the most serious finding the report substantiates, not the
 number of findings or the sensitivity of the subject. A report on a sensitive
@@ -78,6 +124,11 @@ defaulted to a real level.
 `risk_level` and `tags` were added so the signed-in homepage can show each
 report's severity and tag links without a request per row. The tags are fetched
 with one additional query for the whole page, not one query per report.
+
+`audit_url` is returned so a row can render a source link without the detail
+request. It is stored text, not a validated URL: the client renders only
+`http`/`https` values as a link (displaying the host) and leaves anything else
+as an empty cell, so an unusable value cannot become a dead or unsafe anchor.
 
 Date and time values use `YYYY-MM-DDTHH:MM:SS`.
 
@@ -119,6 +170,7 @@ The example shows the last page when 41 records exist and the page size is 20.
       "audit_date": "2026-09-15T00:00:00",
       "created_at": "2026-09-30T14:25:00",
       "risk_level": "MEDIUM",
+      "audit_url": "https://example.gov/reports/fy2026-procurement.pdf",
       "tags": ["Procurement", "Regulatory Compliance"]
     }
   ],
@@ -131,9 +183,9 @@ The example shows the last page when 41 records exist and the page size is 20.
 }
 ```
 
-The endpoint does not return an auditing office, a scan time, or a source URL.
-`risk_level` and `tags` are returned because both live in tables the endpoint
-already reads.
+The endpoint does not return an auditing office or a scan time. `risk_level`,
+`audit_url`, and `tags` are returned because all three live in tables the
+endpoint already reads.
 
 ## Empty Response
 
@@ -179,6 +231,21 @@ Returns `400 Bad Request` when a supplied `page` or `limit` is empty, is not an 
 }
 ```
 
+### Invalid Filter
+
+Returns `400 Bad Request` for an unfilterable column, an operator the column
+does not support, a malformed or missing value, or mismatched counts across the
+three filter lists. Unlike `sort`, this is not a fallback case.
+
+```json
+{
+  "error": {
+    "code": "INVALID_FILTER",
+    "message": "cannot filter on 'tags'; filterable columns are title, risk_level, audit_date, created_at"
+  }
+}
+```
+
 ### Internal Server Error
 
 Returns `500 Internal Server Error` when the server cannot retrieve the audit records.
@@ -211,7 +278,7 @@ Database credentials, SQL statements, and internal exception details must not ap
 - Default pagination is page 1 with a limit of 20.
 - Invalid pagination returns the documented `400` response.
 - Results are ordered by `created_at DESC`, then `audit_id DESC`.
-- Each result contains exactly the four documented response fields.
+- Each result contains exactly the documented response fields.
 - Date and time values use the documented format without an assumed timezone.
 - Pagination totals reflect the full audit record count.
 - An empty database returns empty `data` and zero totals.

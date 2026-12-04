@@ -3,6 +3,7 @@ import type { GridColDef } from '@mui/x-data-grid';
 import { Link as RouterLink } from 'react-router-dom';
 import RiskLevelChip from './RiskLevelChip';
 import TagLinks from './TagLinks';
+import { sourceHost } from './sourceUrl';
 import type { RecentAuditRecord } from '../content/recentReports';
 import { formatStoredDate, formatStoredDateTimeShort } from '../utils/formatDate';
 import { auditReportPath } from '../routes';
@@ -61,8 +62,45 @@ export const recentAuditColumns: GridColDef<RecentAuditRecord>[] = [
     flex: 1,
     minWidth: 170,
     sortable: false,
+    // Tags come from `audit_tags`, a many-to-many relation, so filtering them
+    // needs an EXISTS subquery the list endpoints do not offer. Marking the
+    // column non-filterable keeps the UI from implying it can.
+    filterable: false,
     renderCell: ({ row }) =>
       row.tags.length > 0 ? <TagLinks tags={row.tags} /> : null,
+  },
+  {
+    field: 'audit_url',
+    headerName: 'Source',
+    width: 200,
+    // Sorts on the stored URL, so reports group by host — the useful ordering
+    // for a source column. Filtering is literal substring matching on the URL,
+    // so `contains "seattle.gov"` finds one city's reports.
+    //
+    // The cell shows the host, but the column's value stays the full URL.
+    //
+    // This deliberately uses `renderCell` and NOT `valueGetter`/`valueFormatter`.
+    // MUI's CSV and Print serializers write `formattedValue`, which is what
+    // those two props change. Reducing the value there meant a download silently
+    // replaced every source link with a bare hostname — data loss, not a display
+    // choice. `renderCell` affects only what is painted, so the export keeps the
+    // URL it needs to be useful.
+    renderCell: ({ row }) => {
+      const host = sourceHost(row.audit_url);
+      if (!host) return null;
+      return (
+        <Link
+          href={row.audit_url.trim()}
+          target="_blank"
+          // The report is a third-party document; `noopener` stops it touching
+          // this window, `noreferrer` keeps the referrer out of its logs.
+          rel="noopener noreferrer"
+          sx={BODY_LINK_SX}
+        >
+          {host}
+        </Link>
+      );
+    },
   },
   {
     field: 'audit_date',

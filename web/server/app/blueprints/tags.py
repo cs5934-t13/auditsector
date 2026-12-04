@@ -10,6 +10,7 @@ from flask import Blueprint, request
 
 import routing
 from auth import login_required
+from services import audit_filters
 from services.audits import audits as audit_service
 from services.tags import tags as tag_service
 
@@ -65,6 +66,14 @@ def get_tag_audits(tag):
     # A bad `sort`/`order` falls back to the default instead of a 400: the page
     # still has valid content, and the response echoes what was applied so the
     # client can correct its header state.
+    #
+    # A bad *filter* is a 400, because falling back would show unfiltered rows
+    # under a filter panel the user believes is active.
+    try:
+        filters = audit_filters.from_args(request.args)
+    except ValueError as invalid:
+        return routing.error_response("INVALID_FILTER", str(invalid), 400)
+
     try:
         resolved, rows, total_items, tags_by_audit, applied = tag_service.audit_page(
             tag,
@@ -72,6 +81,7 @@ def get_tag_audits(tag):
             (page - 1) * limit,
             sort=request.args.get("sort"),
             order=request.args.get("order"),
+            filters=filters,
         )
     except pymysql.MySQLError:
         return routing.error_response(

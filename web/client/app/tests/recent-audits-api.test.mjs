@@ -8,6 +8,7 @@ const audit = {
   audit_date: '2026-09-15T00:00:00',
   created_at: '2026-11-04T10:00:00',
   risk_level: 'MEDIUM',
+  audit_url: 'https://example.gov/reports/fy2026.pdf',
   tags: ['Human Resources'],
 };
 const body = (rows = [audit], page = 1, limit = 20, total = rows.length) => ({
@@ -149,4 +150,76 @@ test('also times out while reading the response body', async () => {
   await assert.rejects(fetchRecentAudits({}, { timeoutMs: 5, fetcher: async (_, init) => ({
     ok: true, status: 200, json: () => pending(init.signal),
   }) }), (error) => error.code === 'REQUEST_TIMEOUT');
+});
+
+// --- Server-side filtering ------------------------------------------------
+
+test('sends the filter model as parallel query lists', async () => {
+  await fetchRecentAudits(
+    {
+      filterModel: {
+        items: [
+          { field: 'title', operator: 'contains', value: 'procurement' },
+          { field: 'risk_level', operator: 'is', value: 'HIGH' },
+        ],
+      },
+    },
+    {
+      fetcher: async (path) => {
+        assert.equal(
+          path,
+          '/api/audits/recent?page=1&limit=20'
+            + '&filter_field=title&filter_operator=contains&filter_value=procurement'
+            + '&filter_field=risk_level&filter_operator=is&filter_value=HIGH',
+        );
+        return json(body());
+      },
+    },
+  );
+});
+
+test('filters combine with pagination without disturbing it', async () => {
+  // Page 2 of 15 at 10 per page holds the 5 remaining rows.
+  const expected = body(
+    Array.from({ length: 5 }, (_, index) => ({
+      ...audit,
+      audit_id: `00000000-0000-4000-8000-00000000020${index}`,
+    })),
+    2,
+    10,
+    15,
+  );
+  const result = await fetchRecentAudits(
+    { page: 2, limit: 10, filterModel: { items: [{ field: 'title', operator: 'contains', value: 'a' }] } },
+    {
+      fetcher: async (path) => {
+        assert.equal(
+          path,
+          '/api/audits/recent?page=2&limit=10'
+            + '&filter_field=title&filter_operator=contains&filter_value=a',
+        );
+        return json(expected);
+      },
+    },
+  );
+  assert.deepEqual(result, expected);
+});
+
+test('an empty filter model sends no filter parameters', async () => {
+  await fetchRecentAudits({ filterModel: { items: [] } }, {
+    fetcher: async (path) => {
+      assert.equal(path, '/api/audits/recent?page=1&limit=20');
+      return json(body());
+    },
+  });
+});
+
+test('surfaces a rejected filter as a server error', async () => {
+  await assert.rejects(
+    fetchRecentAudits(
+      { filterModel: { items: [{ field: 'title', operator: 'contains', value: 'a' }] } },
+      options({ error: { code: 'INVALID_FILTER', message: 'cannot filter on \'tags\'' } }, 400),
+    ),
+    (error) => error.status === 400 && error.code === 'INVALID_FILTER',
+  );
 });

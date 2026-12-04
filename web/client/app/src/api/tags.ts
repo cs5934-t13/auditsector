@@ -6,7 +6,9 @@ import {
   isRecord,
   type Pagination,
 } from './auditRow.ts';
+import { appendFilters } from './auditFilters.ts';
 import type { RecentAuditRecord } from '../content/recentReports.ts';
+import type { GridFilterModel } from '@mui/x-data-grid';
 
 /**
  * Tag endpoints.
@@ -49,7 +51,12 @@ export interface ResolvedTag extends TagRule {
 }
 
 /** Columns `GET /tags/<tag>/audits` can order by. */
-export type TagAuditSort = 'title' | 'audit_date' | 'created_at' | 'risk_level';
+export type TagAuditSort =
+  | 'title'
+  | 'audit_url'
+  | 'audit_date'
+  | 'created_at'
+  | 'risk_level';
 export type SortOrder = 'asc' | 'desc';
 
 export interface TagAuditsSort {
@@ -278,7 +285,14 @@ export async function fetchTagAudits(
     limit = 20,
     sort,
     order,
-  }: { page?: number; limit?: number; sort?: TagAuditSort; order?: SortOrder } = {},
+    filterModel,
+  }: {
+    page?: number;
+    limit?: number;
+    sort?: TagAuditSort;
+    order?: SortOrder;
+    filterModel?: GridFilterModel;
+  } = {},
   options: RequestOptions = {},
 ): Promise<TagAuditsResponse> {
   const segment = tag.trim();
@@ -296,6 +310,7 @@ export async function fetchTagAudits(
   // Omitted rather than defaulted, so the server's default stays authoritative.
   if (sort) query.set('sort', sort);
   if (order) query.set('order', order);
+  appendFilters(query, filterModel);
   const path = `/api/tags/${encodeURIComponent(segment)}/audits?${query}`;
   const { status, body } = await requestJson(
     path,
@@ -311,7 +326,9 @@ export async function fetchTagAudits(
   }
 
   return {
-    data: body.data,
+    // Same normalization as `/audits/recent`: a pre-migration database omits
+    // the column, and the row type promises a string.
+    data: body.data.map((row) => ({ ...row, audit_url: row.audit_url ?? '' })),
     tag: {
       tag_id: body.tag.tag_id,
       name: body.tag.name,
