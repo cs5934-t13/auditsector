@@ -3,6 +3,7 @@ import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import type { GridFilterModel, GridPaginationModel } from '@mui/x-data-grid';
+import { Link as RouterLink } from 'react-router-dom';
 import { fetchRecentAudits, RecentAuditsApiError, type RecentAuditsResponse } from '../api/recentAudits';
 import { filterKey } from '../api/auditFilters';
 import { useAuth } from '../auth/AuthContext';
@@ -11,13 +12,13 @@ import Typography from '@mui/material/Typography';
 import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
 import ErrorOutlineOutlinedIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
+import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import FeatureCard from '../components/FeatureCard';
 import FeatureGrid from '../components/FeatureGrid';
 import PageSection from '../components/PageSection';
 import RecentReportsTable from '../components/RecentReportsTable';
-import ScanFrequencyForm from '../components/ScanFrequencyForm';
-import ScheduleTable from '../components/ScheduleTable';
 import SectionPanel from '../components/SectionPanel';
+import { ROUTES } from '../routes';
 
 const features = [
   {
@@ -32,15 +33,18 @@ const features = [
     description:
       'Each report shows its risk level — informational, low, medium, high, or critical.',
   },
+  // Describes a column that actually exists in the table below. The old card
+  // advertised a per-report "scan status", which this grid never rendered —
+  // that status belongs to a schedule, not a report, and now lives on /sources.
   {
     icon: <AssessmentOutlinedIcon color="primary" fontSize="large" aria-hidden="true" />,
-    title: 'Scan status',
+    title: 'Source & date',
     description:
-      'See whether a report is pending, running, completed, or failed to scan.',
+      'Every row links back to the publishing source and shows when the report was published.',
   },
 ];
 
-/** Audit reports: scan scheduling and recent records from the authenticated API. */
+/** Audit reports: recent records from the authenticated API. */
 export default function AuditReportsPage() {
   const { user } = useAuth();
 
@@ -67,11 +71,20 @@ export default function AuditReportsPage() {
           ))}
         </FeatureGrid>
 
-        <ScanFrequencyForm />
-
-        {/* Sits directly below the add form: what you just saved, and what the
-            worker is currently watching, in one place. */}
-        <ScheduleTable sx={{ mt: 3 }} />
+        {/*
+          Source management lives on its own page: this page is about reading
+          reports, and an add-source form at the top pushed the table below the
+          fold for the far more common task.
+        */}
+        <Button
+          component={RouterLink}
+          to={ROUTES.auditSources}
+          variant="outlined"
+          startIcon={<TuneOutlinedIcon />}
+          sx={{ mt: 3 }}
+        >
+          Manage sources &amp; schedules
+        </Button>
 
         <RecentReportsSection key={user?.username ?? 'anonymous'} />
       </PageSection>

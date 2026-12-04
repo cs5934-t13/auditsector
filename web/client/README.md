@@ -74,7 +74,8 @@ app/
     ├── pages/
     │   ├── LandingPage.tsx      # Signed out: sign-in + About (eagerly loaded)
     │   ├── HomePage.tsx         # Signed in: overview (lazy)
-    │   ├── AuditReportsPage.tsx # Signed in: reports + scan frequency form (lazy)
+    │   ├── AuditReportsPage.tsx # Signed in: recent reports table (lazy)
+    │   ├── AuditSourcesPage.tsx # Signed in: add a source + manage schedules (lazy)
     │   ├── TagsPage.tsx         # Signed in: tag index, links to /tag/<slug> (lazy)
     │   ├── TagPage.tsx          # Signed in: reports for one tag, /tag/<slug> (lazy)
     │   ├── SettingsPage.tsx     # Signed in: account, help, admin section (lazy)

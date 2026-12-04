@@ -58,6 +58,11 @@ export const HOME_SIDEBAR: readonly HomeSidebarItem[] = [
     path: ROUTES.auditReports,
   },
   {
+    label: 'Sources & schedules',
+    description: 'Add a source or change how often it is scanned.',
+    path: ROUTES.auditSources,
+  },
+  {
     label: 'Tags',
     description: 'See how reports are grouped by topic.',
     path: ROUTES.tags,
