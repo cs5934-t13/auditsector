@@ -11,6 +11,7 @@ DB_NAME = os.environ.get("DB_NAME", "auditsector")
 SQL_FILES = [
     "init_users.sql",
     "init_schedules.sql",
+    "init_scan_runs.sql"
     "init_audits.sql",
     # Runs after init_audits.sql creates the `tags` table. The tag set is seed
     # data, not demo data, so every deployment gets it.
@@ -80,6 +81,8 @@ def init_db(sql_dir):
 #: Each entry is `(table, column, definition)`; the definition must be safe to
 #: add to a populated table (nullable, or NOT NULL with a DEFAULT).
 LATE_COLUMNS = [
+    # Do not guess the type of older sources. AW-95 marks only explicit requests.
+    ("schedules", "source_type", "ENUM('SINGLE', 'COLLECTION') NULL DEFAULT NULL"),
     ("tags", "description", "TEXT NULL"),
     ("tags", "boundary", "TEXT NULL"),
     (

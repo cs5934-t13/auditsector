@@ -1,8 +1,13 @@
 import { useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
+import FormControl from '@mui/material/FormControl';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import FormLabel from '@mui/material/FormLabel';
+import Radio from '@mui/material/Radio';
+import RadioGroup from '@mui/material/RadioGroup';
 import Typography from '@mui/material/Typography';
-import { createSource, type SavedSource } from '../api/sources';
+import { createSource, type SavedSource, type SourceType } from '../api/sources';
 import { useAuth } from '../auth/AuthContext';
 import ScanFrequencySelect from './ScanFrequencySelect';
 import AddSourceForm from './AddSourceForm';
@@ -26,6 +31,7 @@ export default function ScanFrequencyForm() {
 }
 
 function SourceScheduleForm({ canSubmit }: { canSubmit: boolean }) {
+  const [sourceType, setSourceType] = useState<SourceType>('COLLECTION');
   const [savedSource, setSavedSource] = useState<SavedSource | null>(null);
   const [frequency, setFrequency] = useState<ScanFrequency>(
     DEFAULT_SCAN_FREQUENCY,
@@ -43,10 +49,10 @@ function SourceScheduleForm({ canSubmit }: { canSubmit: boolean }) {
         component="h3"
         gutterBottom
       >
-        Scan frequency
+        Add source
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-        Choose how often Audit Sector checks a publication for new reports.
+        Add a supported collection and choose how often to check for new reports.
       </Typography>
 
       <Stack spacing={2.5} sx={{ maxWidth: 560 }}>
@@ -55,26 +61,54 @@ function SourceScheduleForm({ canSubmit }: { canSubmit: boolean }) {
         )}
         <AddSourceForm
           disabled={!canSubmit}
+          submitDisabled={sourceType === 'SINGLE'}
           submitLabel="Save source"
           onSubmit={async ({ sourceUrl }) => {
             setSavedSource(null);
-            const result = await createSource({ sourceUrl, frequency });
+            const result = await createSource({ sourceUrl, frequency, sourceType });
             setSavedSource(result);
           }}
           onChange={() => setSavedSource(null)}
           onCancel={() => {
             setSavedSource(null);
             setFrequency(DEFAULT_SCAN_FREQUENCY);
+            setSourceType('COLLECTION');
           }}
           renderExtraFields={(isDisabled) => (
-            <ScanFrequencySelect
-              value={frequency}
-              disabled={isDisabled}
-              onChange={(value) => {
-                setFrequency(value);
-                setSavedSource(null);
-              }}
-            />
+            <Stack spacing={2.5}>
+              <FormControl disabled={isDisabled}>
+                <FormLabel id="source-type-label">Source type</FormLabel>
+                <RadioGroup
+                  row
+                  name="sourceType"
+                  aria-labelledby="source-type-label"
+                  value={sourceType}
+                  onChange={(_, value) => {
+                    if (value === 'SINGLE' || value === 'COLLECTION') {
+                      setSourceType(value);
+                      setSavedSource(null);
+                    }
+                  }}
+                >
+                  <FormControlLabel value="COLLECTION" control={<Radio />} label="Collection" />
+                  <FormControlLabel value="SINGLE" control={<Radio />} label="Single report" />
+                </RadioGroup>
+              </FormControl>
+              {sourceType === 'COLLECTION' ? (
+                <ScanFrequencySelect
+                  value={frequency}
+                  disabled={isDisabled}
+                  onChange={(value) => {
+                    setFrequency(value);
+                    setSavedSource(null);
+                  }}
+                />
+              ) : (
+                <Alert severity="info">
+                  Single reports are not supported yet. Choose Collection to save a source.
+                </Alert>
+              )}
+            </Stack>
           )}
         />
 
