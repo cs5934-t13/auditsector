@@ -81,6 +81,8 @@ def init_db(sql_dir):
 #: Each entry is `(table, column, definition)`; the definition must be safe to
 #: add to a populated table (nullable, or NOT NULL with a DEFAULT).
 LATE_COLUMNS = [
+    # Do not guess the type of older sources. AW-95 marks only explicit requests.
+    ("schedules", "source_type", "ENUM('SINGLE', 'COLLECTION') NULL DEFAULT NULL"),
     ("tags", "description", "TEXT NULL"),
     ("tags", "boundary", "TEXT NULL"),
     (

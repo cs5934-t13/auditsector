@@ -82,6 +82,20 @@ def add_source():
             400,
         )
 
+    source_type = request.args.get("type")
+    if source_type is not None:
+        source_type = source_type.upper()
+        if source_type not in {"SINGLE", "COLLECTION"}:
+            return routing.error_response(
+                "INVALID_SOURCE_TYPE", "Type must be SINGLE or COLLECTION.", 400
+            )
+        if source_type == "SINGLE":
+            return routing.error_response(
+                "UNSUPPORTED_SOURCE_TYPE",
+                "Single-report sources cannot be scanned yet. Use a supported collection URL.",
+                400,
+            )
+
     if supported_sources.spider_for_url(source) is None:
         return _unsupported_source_response()
 
@@ -116,17 +130,20 @@ def add_source():
 
                 user_id = row["user_id"]
 
-                cur.execute(
-                    """
-                    INSERT INTO schedules (
-                        created_by,
-                        source_link,
-                        scan_frequency
+                if source_type is None:
+                    # Preserve untyped clients and pre-upgrade databases.
+                    cur.execute(
+                        """INSERT INTO schedules (created_by, source_link, scan_frequency)
+                           VALUES (%s, %s, %s);""",
+                        (user_id, source, frequency),
                     )
-                    VALUES (%s, %s, %s);
-                    """,
-                    (user_id, source, frequency),
-                )
+                else:
+                    cur.execute(
+                        """INSERT INTO schedules
+                           (created_by, source_link, scan_frequency, source_type)
+                           VALUES (%s, %s, %s, %s);""",
+                        (user_id, source, frequency, source_type),
+                    )
 
                 schedule_id = cur.lastrowid
                 conn.commit()
@@ -141,6 +158,7 @@ def add_source():
                     # Which scanner will collect it, so the client can confirm
                     # rather than re-deriving support from the URL.
                     "spider": supported_sources.spider_for_url(source),
+                    **({"source_type": source_type} if source_type is not None else {}),
                 }
             ]
         }, 201
