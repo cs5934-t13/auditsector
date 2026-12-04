@@ -1,10 +1,9 @@
 import { useState } from 'react';
 import Stack from '@mui/material/Stack';
-import ToggleButton from '@mui/material/ToggleButton';
-import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import type { SxProps, Theme } from '@mui/material/styles';
 import { LineChart } from '@mui/x-charts/LineChart';
 import ChartPanel from './ChartPanel';
+import IntervalToggle from './IntervalToggle';
 import TagLimitSelect from './TagLimitSelect';
 import type { TagTrendInterval } from '../api/tagTrends';
 import { useTagTrend } from '../hooks/useTagTrend';
@@ -35,7 +34,7 @@ interface TagTrendChartProps {
  * lines up exactly with the x axis.
  *
  * The interval toggle re-requests with a window sized for that interval
- * (`utils/tagTrendRange.ts`), so Weekly shows 12 weeks rather than 52 points.
+ * (`utils/activityRange.ts`), so Weekly shows 12 weeks rather than 52 points.
  *
  * Accessibility: MUI X owns the chart's accessible name and description via
  * `title` and `desc`. Do not set `aria-labelledby` here — DOM props land on the
@@ -80,8 +79,10 @@ export default function TagTrendChart({ sx }: TagTrendChartProps) {
       control={
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
           <IntervalToggle
+            options={TAG_TREND_INTERVAL_OPTIONS}
             value={interval}
             onChange={setInterval}
+            label="Time interval"
             disabled={loading}
           />
           <TagLimitSelect
@@ -137,41 +138,4 @@ function summarize(
   const shown = available > series ? `${series} of ${available}` : `${series}`;
   const noun = available === 1 ? 'tag' : 'tags';
   return `Reports per ${cadence} for the ${shown} most-used ${noun}, newest last. ${periodsLabel} shown.`;
-}
-
-interface IntervalToggleProps {
-  value: TagTrendInterval;
-  onChange: (value: TagTrendInterval) => void;
-  disabled?: boolean;
-}
-
-/**
- * Segmented control for the bucket size.
- *
- * An exclusive `ToggleButtonGroup` is correct here (unlike the rich-text
- * toolbar): one interval is selected at a time and `onChange` receives a single
- * value, not an array. MUI passes `null` when the active button is clicked
- * again, which is ignored so a reporter cannot deselect into an invalid state.
- */
-function IntervalToggle({ value, onChange, disabled }: IntervalToggleProps) {
-  return (
-    <ToggleButtonGroup
-      size="small"
-      exclusive
-      value={value}
-      disabled={disabled}
-      onChange={(_, next: TagTrendInterval | null) => {
-        if (next !== null) onChange(next);
-      }}
-      aria-label="Time interval"
-    >
-      {TAG_TREND_INTERVAL_OPTIONS.map((option) => (
-        <ToggleButton key={option.interval} value={option.interval}>
-          <Stack component="span" sx={{ alignItems: 'center', px: 0.5 }}>
-            {option.label}
-          </Stack>
-        </ToggleButton>
-      ))}
-    </ToggleButtonGroup>
-  );
 }

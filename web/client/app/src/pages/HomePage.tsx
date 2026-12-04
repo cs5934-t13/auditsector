@@ -11,6 +11,7 @@ import PageSection from '../components/PageSection';
 import RecentAuditsGrid from '../components/RecentAuditsGrid';
 import RiskLevelChart from '../components/RiskLevelChart';
 import ScanActivityChart from '../components/ScanActivityChart';
+import PublishedOverTimeChart from '../components/PublishedOverTimeChart';
 import TagTrendChart from '../components/TagTrendChart';
 import { useAuth } from '../auth/AuthContext';
 import { ROUTES } from '../routes';
@@ -71,7 +72,10 @@ export default function HomePage() {
             </Stack>
 
             <RiskLevelChart />
+            {/* Scanned and published sit together: their gap *is* the backlog
+                of older reports the scanner picked up. */}
             <ScanActivityChart />
+            <PublishedOverTimeChart />
             <TagTrendChart />
           </Stack>
 

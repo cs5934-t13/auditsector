@@ -38,6 +38,11 @@ export const HOME_SIDEBAR: readonly HomeSidebarItem[] = [
     anchor: 'scan-activity',
   },
   {
+    label: 'Publishing activity',
+    description: 'When the reports themselves were published.',
+    anchor: 'published-activity',
+  },
+  {
     label: 'Risk levels',
     description: 'How report severity is trending over time.',
     anchor: 'risk-levels',

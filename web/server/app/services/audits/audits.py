@@ -20,6 +20,12 @@ VALID_INTERVALS = {"DAY", "WEEK", "MONTH"}
 #: documented contracts do not silently widen.
 TAG_TREND_INTERVALS = {"WEEK", "MONTH", "YEAR"}
 
+#: Intervals the published-over-time endpoint accepts. Adds `YEAR` to the
+#: activity set because a report's publication date is often years old, and the
+#: homepage chart offers a Yearly view to show a back catalogue. `DAY` stays:
+#: publication dates are not something to read per day.
+PUBLISHED_INTERVALS = {"WEEK", "MONTH", "YEAR"}
+
 #: Intervals in the order they are offered to the caller in error messages.
 _INTERVAL_ORDER = ("DAY", "WEEK", "MONTH", "YEAR")
 
@@ -261,9 +267,15 @@ def risk_over_time(interval, start, end_exclusive, buckets):
     return data
 
 
-def scan_activity(interval, start, end_exclusive, buckets):
-    """Chart-ready counts of records added per bucket."""
-    counts = bucketed_counts("created_at", interval, start, end_exclusive)
+def bucketed_activity(column, interval, start, end_exclusive, buckets):
+    """Chart-ready counts of rows per bucket, for one date `column`.
+
+    Both single-series charts are the same shape over a different timestamp:
+    `created_at` answers "when did we scan this?" and `audit_date` answers "when
+    was this published?". Sharing the helper keeps their gap-filling and bucket
+    formatting from drifting apart.
+    """
+    counts = bucketed_counts(column, interval, start, end_exclusive)
 
     return [
         {
@@ -273,6 +285,23 @@ def scan_activity(interval, start, end_exclusive, buckets):
         }
         for bucket in buckets
     ]
+
+
+def scan_activity(interval, start, end_exclusive, buckets):
+    """Chart-ready counts of records added per bucket."""
+    return bucketed_activity("created_at", interval, start, end_exclusive, buckets)
+
+
+def published_activity(interval, start, end_exclusive, buckets):
+    """Chart-ready counts of reports published per bucket.
+
+    Bucketed on `audit_date` — the report's own publication date, taken from the
+    PDF — rather than `created_at`, the moment the crawler inserted the row. So
+    this series describes the reports' timelines, while `scan_activity`
+    describes the scanner's work. A report published in 2019 and scanned today
+    lands in a 2019 bucket here and in today's bucket there.
+    """
+    return bucketed_activity("audit_date", interval, start, end_exclusive, buckets)
 
 
 def bucketed_tag_counts(interval, start, end_exclusive):

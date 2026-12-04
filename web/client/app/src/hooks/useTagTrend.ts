@@ -5,7 +5,7 @@ import {
   type TagTrend,
   type TagTrendInterval,
 } from '../api/tagTrends.ts';
-import { trendRange } from '../utils/tagTrendRange.ts';
+import { trendRange } from '../utils/activityRange.ts';
 
 export type TagTrendLoadState =
   | { status: 'loading' }

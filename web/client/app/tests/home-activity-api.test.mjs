@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   fetchRiskOverTime,
   fetchScanActivity,
+  fetchPublishedOverTime,
   HomeActivityApiError,
 } from '../src/api/homeActivity.ts';
 
@@ -184,5 +185,41 @@ test('does not fetch when already cancelled', async () => {
       fetcher: () => assert.fail('must not fetch'),
     }),
     (error) => error.code === 'REQUEST_ABORTED',
+  );
+});
+
+test('published-over-time points at its own endpoint and reuses the scan shape', async () => {
+  const result = await fetchPublishedOverTime(
+    { startDate: '2019-01-01', endDate: '2026-12-31', interval: 'MONTH' },
+    {
+      fetcher: async (path) => {
+        assert.equal(
+          path,
+          '/api/audits/published-over-time?start_date=2019-01-01&end_date=2026-12-31&interval=MONTH',
+        );
+        return json({ data: [scanPoint] });
+      },
+    },
+  );
+
+  // Same wire shape as scan activity, so the same validator applies.
+  assert.deepEqual(result, [{ period: '2026-01', label: 'Jan', scans: 42 }]);
+});
+
+test('an empty published series is valid, not an error', async () => {
+  assert.deepEqual(
+    await fetchPublishedOverTime({}, options({ data: [] })),
+    [],
+  );
+});
+
+test('published-over-time surfaces the server error message', async () => {
+  await assert.rejects(
+    fetchPublishedOverTime({}, options({ error: { code: 'INVALID_DATE_RANGE', message: 'bad range' } }, 400)),
+    (error) =>
+      error instanceof HomeActivityApiError &&
+      error.status === 400 &&
+      error.code === 'INVALID_DATE_RANGE' &&
+      error.message === 'bad range',
   );
 });

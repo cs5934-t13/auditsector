@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchTagTrends, TagTrendsApiError } from '../src/api/tagTrends.ts';
-import { trendRange } from '../src/utils/tagTrendRange.ts';
+import { trendRange } from '../src/utils/activityRange.ts';
 
 const json = (value, status = 200) =>
   new Response(JSON.stringify(value), {
@@ -186,9 +186,9 @@ test('weekly range starts on the Monday eleven weeks back', () => {
   assert.equal(startDate, '2026-09-14');
 });
 
-test('yearly range is five calendar years', () => {
+test('yearly range covers ten calendar years', () => {
   assert.deepEqual(trendRange('YEAR', TODAY), {
-    startDate: '2022-01-01',
+    startDate: '2017-01-01',
     endDate: '2026-12-04',
   });
 });
@@ -198,4 +198,13 @@ test('a Sunday week window still counts that week as complete', () => {
   const { startDate } = trendRange('WEEK', sunday);
   // Monday of that week is 2026-11-30; eleven weeks earlier is 2026-09-14.
   assert.equal(startDate, '2026-09-14');
+});
+
+// --- Shared helper: DAY support added for the published chart --------------
+
+test('daily range covers two weeks ending today', () => {
+  assert.deepEqual(trendRange('DAY', TODAY), {
+    startDate: '2026-11-21',
+    endDate: '2026-12-04',
+  });
 });

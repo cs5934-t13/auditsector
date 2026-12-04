@@ -4,6 +4,8 @@
  * Labels and colors only; the data comes from `api/tagTrends.ts`.
  */
 import type { TagTrendInterval } from '../api/tagTrends.ts';
+import type { ActivityInterval } from '../api/homeActivity.ts';
+import type { IntervalOption } from '../components/IntervalToggle.tsx';
 
 /** One selectable interval and its button label. */
 export interface TagTrendIntervalOption {
@@ -57,3 +59,16 @@ export const TAG_SERIES_COLORS: readonly string[] = [
 export function tagSeriesColor(index: number): string {
   return TAG_SERIES_COLORS[index % TAG_SERIES_COLORS.length];
 }
+
+/**
+ * Interval buttons for the published-activity chart.
+ *
+ * Monthly and yearly only: this chart compares publication cadence year over
+ * year, and a weekly or daily view of a back catalogue is mostly zeros. `YEAR`
+ * is accepted by `/audits/published-over-time` but rejected by the risk and scan
+ * endpoints, so this list is chart-specific rather than shared.
+ */
+export const PUBLISHED_INTERVAL_OPTIONS: readonly IntervalOption<ActivityInterval>[] = [
+  { interval: 'MONTH', label: 'Monthly', description: 'Reports published per month.' },
+  { interval: 'YEAR', label: 'Yearly', description: 'Reports published per year.' },
+];
