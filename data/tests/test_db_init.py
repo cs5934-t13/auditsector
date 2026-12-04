@@ -161,3 +161,32 @@ def test_tag_seed_is_not_gated_on_dummy_data():
     """Schema and tag seeds run for every deployment; demo users do not."""
     assert "init_tag_data.sql" in db_init.SQL_FILES
     assert "init_audits.sql" in db_init.SQL_FILES
+
+
+def test_sql_files_are_exactly_the_shipped_seed_files():
+    """Pins the list, because a missing comma is invisible to `in` checks.
+
+    Two adjacent string literals in a Python list concatenate at parse time, so
+    ``"init_scan_runs.sql"\n"init_audits.sql"`` silently becomes one bogus
+    filename. The `in`-based assertions above still passed for tag_data, and the
+    failure only surfaced at pod startup as a FileNotFoundError that aborted
+    *every* seed file — including the LATE_COLUMNS pass that adds
+    `schedules.source_type`. Comparing the full list makes that a unit failure.
+    """
+    assert db_init.SQL_FILES == [
+        "init_users.sql",
+        "init_schedules.sql",
+        "init_scan_runs.sql",
+        "init_audits.sql",
+        "init_tag_data.sql",
+        "init_settings.sql",
+        "init_fetches.sql",
+    ]
+
+
+def test_no_sql_file_name_is_a_concatenation_of_two_files():
+    """Every entry must be a real `.sql` file, not two names glued together."""
+    for name in db_init.SQL_FILES:
+        assert name.count(".sql") == 1, f"{name!r} looks concatenated"
+        assert name.endswith(".sql"), name
+

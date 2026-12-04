@@ -11,7 +11,7 @@ DB_NAME = os.environ.get("DB_NAME", "auditsector")
 SQL_FILES = [
     "init_users.sql",
     "init_schedules.sql",
-    "init_scan_runs.sql"
+    "init_scan_runs.sql",
     "init_audits.sql",
     # Runs after init_audits.sql creates the `tags` table. The tag set is seed
     # data, not demo data, so every deployment gets it.
