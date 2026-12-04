@@ -1,5 +1,4 @@
 import Container from '@mui/material/Container';
-import Divider from '@mui/material/Divider';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
@@ -9,45 +8,10 @@ import AccountSettingsForm from '../components/AccountSettingsForm';
 import AdminSettingsForm from '../components/AdminSettingsForm';
 import PageSection from '../components/PageSection';
 import Prose from '../components/Prose';
-import RichText from '../components/RichText';
 import SectionPanel from '../components/SectionPanel';
-import { useAppSettings } from '../hooks/useAppSettings';
 import { useAuth } from '../auth/AuthContext';
 import { ACCENT_WASH, LINK_ACCENT } from '../theme';
 import { ROUTES } from '../routes';
-
-/** Settings shared by every signed-in user. */
-function GeneralSettings() {
-  const { settings } = useAppSettings();
-
-  return (
-    <SectionPanel component="section" aria-labelledby="help-heading">
-      <Typography id="help-heading" variant="h5" component="h2" gutterBottom>
-        Help
-      </Typography>
-      <RichText value={settings.generalHelp} sx={{ maxWidth: 720 }} />
-
-      <Divider sx={{ my: 2.5 }} />
-
-      <Typography variant="subtitle2" component="h3" gutterBottom>
-        Common questions
-      </Typography>
-      <Stack component="ul" spacing={1} sx={{ pl: 2.5, m: 0 }}>
-        <Typography component="li" variant="body2" color="text.secondary">
-          Reports are listed newest first; use the audit report filters to narrow
-          the list.
-        </Typography>
-        <Typography component="li" variant="body2" color="text.secondary">
-          To change how often a source is scanned, open Audit Reports and choose
-          a frequency.
-        </Typography>
-        <Typography component="li" variant="body2" color="text.secondary">
-          Forgotten passwords are reset by an administrator.
-        </Typography>
-      </Stack>
-    </SectionPanel>
-  );
-}
 
 /** Administrator-only section: user management and editable text settings. */
 function AdminSection() {
@@ -118,7 +82,11 @@ export default function SettingsPage() {
 
         <Stack spacing={3}>
           <AccountSettingsForm />
-          <GeneralSettings />
+          {/*
+            The read-only Help panel was removed: the same text now lives on the
+            homepage in "Help and Information", where it is actually read.
+            Administrators still edit it here, in the admin section below.
+          */}
           {isAdmin && <AdminSection />}
         </Stack>
       </PageSection>

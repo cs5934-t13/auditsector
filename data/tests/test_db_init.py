@@ -300,3 +300,47 @@ def test_no_sql_file_name_is_a_concatenation_of_two_files():
         assert name.count(".sql") == 1, f"{name!r} looks concatenated"
         assert name.endswith(".sql"), name
 
+
+
+def test_seed_refresh_includes_the_common_questions():
+    """A DEFAULT only reaches rows that do not exist yet; the settings row is
+    created once, so an existing deployment needs an explicit refresh."""
+    refreshes = {(table, column): (match, new) for table, column, match, new
+                 in db_init.SEED_REFRESHES}
+    match, new = refreshes[("app_settings", "general_help")]
+
+    assert "Common questions" in new
+    assert "<ul>" in new and new.count("<li>") == 3
+    # The match must be the previous text, or the migration would never fire.
+    assert match != new
+    assert "Common questions" not in match
+
+
+def test_seed_refresh_only_touches_untouched_rows():
+    """An administrator's own help text must never be overwritten."""
+    cur = MagicMock()
+    # Table exists (fetchone), and the column probe uses fetchall.
+    cur.fetchone.return_value = {"x": 1}
+    cur.fetchall.return_value = [{"COLUMN_NAME": "general_help"}]
+
+    db_init._refresh_seeded_values(cur)  # pylint: disable=protected-access
+
+    update = next(
+        call for call in cur.execute.call_args_list
+        if "UPDATE" in call.args[0]
+    )
+    sql, params = update.args
+    replacement, match = params
+    # Exact-match guard: the WHERE clause compares the old seed value.
+    assert "WHERE `general_help` = %s" in " ".join(sql.split())
+    assert match.startswith("<p>For help using Audit Sector")
+    assert params[0] != match
+
+
+def test_seed_refresh_is_a_no_op_without_the_table():
+    cur = MagicMock()
+    cur.fetchone.return_value = None
+
+    db_init._refresh_seeded_values(cur)  # pylint: disable=protected-access
+
+    assert not any("UPDATE" in call.args[0] for call in cur.execute.call_args_list)

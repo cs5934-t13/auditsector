@@ -28,7 +28,7 @@ before a session exists.
   "data": {
     "organization_name": "City of Alexandria",
     "password_reset_message": "<p>To reset your password, contact the administrators.</p>",
-    "general_help": "<p>For help using Audit Sector, review the guidance below or contact your administrator.</p>",
+    "general_help": "<p>For help using Audit Sector, review the guidance below or contact your administrator.</p><p><strong>Common questions</strong></p><ul><li>Reports are listed newest first; use the audit report filters to narrow the list.</li><li>To change how often a source is scanned, open a source under Sources &amp; Schedules and choose a frequency.</li><li>Forgotten passwords are reset by an administrator.</li></ul>",
     "contact": "<p>Contact us at <a href=\"mailto:team@auditsector.example\">team@auditsector.example</a>.</p>"
   }
 }

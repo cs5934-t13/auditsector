@@ -80,6 +80,9 @@ def init_db(sql_dir):
 
             # After every table exists, so the indexes have somewhere to land.
             _add_missing_indexes(cur)
+            # Last: the settings row is created by init_settings.sql, so the
+            # seed refresh needs it to exist already.
+            _refresh_seeded_values(cur)
         conn.commit()
 
 
@@ -179,6 +182,97 @@ def _enum_values(definition):
     column on every startup.
     """
     return [value.upper() for value in _ENUM_VALUES.findall(definition)]
+
+
+#: Superseded seed values that should be refreshed on an existing row.
+#:
+#: Each entry is `(table, column, match_value, new_value)`. The update only fires
+#: when the column still holds `match_value` *exactly*, so an administrator's
+#: own text is never overwritten. This exists because a DEFAULT only applies to
+#: rows that do not exist yet: the settings row is created once, so a change to
+#: its seeded text would otherwise only reach fresh deployments.
+SEED_REFRESHES = [
+    (
+        # Match the previous default *exactly*, including the common questions,
+        # which were added in the release before this one. A row an
+        # administrator has touched will not match, so their text survives.
+        "app_settings",
+        "general_help",
+        "<p>For help using Audit Sector, review the guidance below or contact "
+        "your administrator.</p>"
+        "<p><strong>Common questions</strong></p>"
+        "<ul>"
+        "<li>Reports are listed newest first; use the audit report filters to "
+        "narrow the list.</li>"
+        "<li>To change how often a source is scanned, open a source under "
+        "Sources &amp; Schedules and choose a frequency.</li>"
+        "<li>Forgotten passwords are reset by an administrator.</li>"
+        "</ul>",
+        "<p>For help using Audit Sector, review the guidance below or contact "
+        "your administrator.</p>"
+        "<p><strong>How reports are analysed</strong></p>"
+        "<p>Each report is read automatically by an AI model, which writes the "
+        "summary and assigns the risk level and tags. These can be wrong: the "
+        "model may miss a finding, overstate severity, or apply a tag that does "
+        "not fit. Treat them as a starting point and check the original document "
+        "before relying on them.</p>"
+        "<p><strong>Common questions</strong></p>"
+        "<ul>"
+        "<li>Reports are listed newest first; use the audit report filters to "
+        "narrow the list.</li>"
+        "<li>To change how often a source is scanned, open a source under "
+        "Sources &amp; Schedules and choose a frequency.</li>"
+        "<li>Forgotten passwords are reset by an administrator.</li>"
+        "</ul>",
+    ),
+    # Rows that never received the common questions at all. Listed after the
+    # entry above so a row walks forward through both in one startup.
+    (
+        "app_settings",
+        "general_help",
+        "<p>For help using Audit Sector, review the guidance below or contact "
+        "your administrator.</p>",
+        "<p>For help using Audit Sector, review the guidance below or contact "
+        "your administrator.</p>"
+        "<p><strong>How reports are analysed</strong></p>"
+        "<p>Each report is read automatically by an AI model, which writes the "
+        "summary and assigns the risk level and tags. These can be wrong: the "
+        "model may miss a finding, overstate severity, or apply a tag that does "
+        "not fit. Treat them as a starting point and check the original document "
+        "before relying on them.</p>"
+        "<p><strong>Common questions</strong></p>"
+        "<ul>"
+        "<li>Reports are listed newest first; use the audit report filters to "
+        "narrow the list.</li>"
+        "<li>To change how often a source is scanned, open a source under "
+        "Sources &amp; Schedules and choose a frequency.</li>"
+        "<li>Forgotten passwords are reset by an administrator.</li>"
+        "</ul>",
+    ),
+]
+
+
+def _refresh_seeded_values(cur):
+    """Replaces untouched seed text with its current version.
+
+    An exact-match guard is what makes this safe: the moment someone edits the
+    field, the stored value stops matching and this becomes a no-op.
+
+    Entries run in order, so a row still holding the *original* seed can walk
+    forward through several superseded versions in one startup.
+    """
+    for table, column, match, replacement in SEED_REFRESHES:
+        cur.execute("SHOW TABLES LIKE %s", (table,))
+        if cur.fetchone() is None:
+            continue
+
+        if column not in _existing_columns(cur, table):
+            continue
+
+        cur.execute(
+            f"UPDATE `{table}` SET `{column}` = %s WHERE `{column}` = %s",
+            (replacement, match),
+        )
 
 
 
