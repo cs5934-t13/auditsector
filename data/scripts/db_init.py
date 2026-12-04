@@ -1,4 +1,5 @@
 import os
+import re
 import time
 from pathlib import Path
 
@@ -69,10 +70,16 @@ def init_db(sql_dir):
                 # Apply the late columns before each file, so by the time
                 # init_tag_data.sql runs the tags table already has them.
                 _add_missing_columns(cur)
+                # Same problem one level down: an existing ENUM keeps its value
+                # list, so a status added later is rejected on insert.
+                _widen_enums(cur)
 
                 cur.execute((sql_dir / name).read_text())
                 while cur.nextset():
                     pass
+
+            # After every table exists, so the indexes have somewhere to land.
+            _add_missing_indexes(cur)
         conn.commit()
 
 
@@ -126,12 +133,53 @@ LATE_COLUMNS = [
     ("schedules", "run_processed", "INT UNSIGNED NOT NULL DEFAULT 0"),
     # Existing receipts mean "downloaded and processed", which is what the old
     # column implied; the default keeps them suppressing re-downloads.
+    # Its value list is *not* managed here: `WIDENED_ENUMS` owns this column so
+    # one place defines the final shape.
+]
+
+#: ENUM columns that gained values after release. `CREATE TABLE IF NOT EXISTS`
+#: and `ADD COLUMN` both leave an existing column's value list alone, so a
+#: legacy database would reject the new status. Declared separately from
+#: `LATE_COLUMNS` because widening an ENUM is a MODIFY, not an ADD.
+#:
+#: Each entry is `(table, column, definition)`. The definition is the full
+#: column type and must be a superset of the old values, so existing rows stay
+#: valid. A missing column is added with the new definition; an existing one is
+#: modified only when it does not already allow every new value.
+WIDENED_ENUMS = [
+    # FAILED records a permanent per-file processing failure, so an unreadable
+    # PDF is not re-downloaded and re-run through the AI pipeline on every crawl.
     (
         "fetches",
         "status",
-        "ENUM('DOWNLOADED', 'PROCESSED') NOT NULL DEFAULT 'PROCESSED'",
+        "ENUM('DOWNLOADED', 'PROCESSED', 'FAILED') NOT NULL DEFAULT 'PROCESSED'",
     ),
 ]
+
+#: Indexes that must exist, as `(table, index, column, prefix_length)`.
+#: A `prefix_length` is required for TEXT/BLOB columns, which cannot be indexed
+#: in full. Added by migration because a seed file cannot add an index to a
+#: table that already exists.
+REQUIRED_INDEXES = [
+    # A report URL identifies a report. Without this, losing a `fetches` receipt
+    # let the same report be committed twice; the database now refuses it.
+    ("audit_headers", "idx_audit_url_unique", "audit_url", 255),
+]
+
+#: Values in an ENUM definition, e.g. `ENUM('A','B')` -> `['A', 'B']`.
+_ENUM_VALUES = re.compile(r"'((?:[^']|'')*)'")
+
+
+def _enum_values(definition):
+    """The quoted values in an ENUM type string, upper-cased.
+
+    Case-insensitive because MySQL reports the type text as it was written, and
+    ENUM matching itself is collation-dependent. Comparing raw text would treat
+    `enum('downloaded')` and `ENUM('DOWNLOADED')` as different and rewrite the
+    column on every startup.
+    """
+    return [value.upper() for value in _ENUM_VALUES.findall(definition)]
+
 
 
 def _existing_columns(cur, table):
@@ -164,6 +212,113 @@ def _add_missing_columns(cur):
             continue
 
         cur.execute(f"ALTER TABLE `{table}` ADD COLUMN `{column}` {definition}")
+
+
+def _column_type(cur, table, column):
+    """The current COLUMN_TYPE for one column, or `None` when it is absent."""
+    cur.execute(
+        """
+        SELECT COLUMN_TYPE
+        FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = %s
+          AND COLUMN_NAME = %s;
+        """,
+        (table, column),
+    )
+    row = cur.fetchone()
+    return row["COLUMN_TYPE"] if row else None
+
+
+def _widen_enums(cur):
+    """Adds a missing ENUM column, or MODIFYs one that lacks a new value.
+
+    Comparison is on the *set of allowed values*, not the raw type text: a
+    database already allowing every value is left untouched, so a stable
+    schema does not cause a table rewrite on every startup. Text comparison
+    would also trip over whitespace and column-attribute differences.
+    """
+    for table, column, definition in WIDENED_ENUMS:
+        cur.execute("SHOW TABLES LIKE %s", (table,))
+        if cur.fetchone() is None:
+            continue
+
+        current = _column_type(cur, table, column)
+        if current is None:
+            # Created table can still predate the column entirely.
+            cur.execute(f"ALTER TABLE `{table}` ADD COLUMN `{column}` {definition}")
+            continue
+
+        if set(_enum_values(definition)) <= set(_enum_values(current)):
+            continue
+
+        cur.execute(f"ALTER TABLE `{table}` MODIFY `{column}` {definition}")
+
+
+def _duplicate_urls(cur, table, column):
+    """How many URLs appear more than once, which blocks a UNIQUE index."""
+    cur.execute(
+        f"""
+        SELECT COUNT(*) AS groups_found
+        FROM (
+            SELECT `{column}`
+            FROM `{table}`
+            GROUP BY `{column}`
+            HAVING COUNT(*) > 1
+        ) AS duplicates;
+        """
+    )
+    row = cur.fetchone()
+    return int(row["groups_found"] or 0)
+
+
+def _index_exists(cur, table, index):
+    cur.execute(
+        """
+        SELECT 1
+        FROM information_schema.STATISTICS
+        WHERE TABLE_SCHEMA = DATABASE()
+          AND TABLE_NAME = %s
+          AND INDEX_NAME = %s
+        LIMIT 1;
+        """,
+        (table, index),
+    )
+    return cur.fetchone() is not None
+
+
+def _add_missing_indexes(cur):
+    """Adds the UNIQUE indexes in `REQUIRED_INDEXES`, if the data allows it.
+
+    A report URL identifies a report: without this constraint, losing a
+    `fetches` receipt let the crawler commit the same report twice (the
+    pipeline only checked the receipt, never `audit_headers`). Making it a
+    database rule means the duplicate cannot come back.
+
+    The index is skipped, with a warning, when the table already holds
+    duplicates — `ALTER TABLE ... ADD UNIQUE` would abort the whole init
+    otherwise. Leaving the data alone and saying so is the safe choice: the
+    operator decides which copy to keep.
+    """
+    for table, index, column, prefix in REQUIRED_INDEXES:
+        cur.execute("SHOW TABLES LIKE %s", (table,))
+        if cur.fetchone() is None:
+            continue
+        if _index_exists(cur, table, index):
+            continue
+
+        duplicates = _duplicate_urls(cur, table, column)
+        if duplicates:
+            print(
+                f"WARNING: {table}.{column} has {duplicates} duplicated "
+                f"value(s); skipping UNIQUE index {index}. Resolve the "
+                "duplicates and re-run to add it."
+            )
+            continue
+
+        # TEXT columns cannot be indexed without a prefix length.
+        indexed = f"`{column}`({prefix})" if prefix else f"`{column}`"
+        cur.execute(f"ALTER TABLE `{table}` ADD UNIQUE INDEX `{index}` ({indexed})")
 
 
 def _sql_dir_for(script_dir):

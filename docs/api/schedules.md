@@ -2,10 +2,10 @@
 
 ## Purpose
 
-Lists the audit sources the scanner is watching, and lets an administrator remove
-one. These endpoints close a gap where schedules were write-only: `POST /sources`
-created them, but nothing could read them back, so the UI could not show what was
-scheduled or why a source produced no reports.
+Lists the audit sources the scanner is watching, lets an administrator adjust a
+schedule's frequency or remove one. These endpoints close a gap where schedules
+were write-only: `POST /sources` created them, but nothing could read them back,
+so the UI could not show what was scheduled or why a source produced no reports.
 
 ## Time zones
 
@@ -21,10 +21,10 @@ UTC; converting those shifts the day for anyone west of Greenwich.
 
 ## Authentication
 
-Both endpoints require an authenticated Flask session.
+Every endpoint requires an authenticated Flask session.
 
-`DELETE` additionally requires the `ADMIN` role, checked against the live user
-record rather than the session snapshot.
+`PATCH` and `DELETE` additionally require the `ADMIN` role, checked against the
+live user record rather than the session snapshot.
 
 ## GET /schedules
 
@@ -96,9 +96,12 @@ A failure is described three ways, for three audiences:
 
 - `last_error_code` — stable and switchable. Clients can vary behaviour without
   parsing prose.
-- `last_error` — a sentence written for a person, e.g. *"We couldn't read reports
-  from this source. It will try again shortly."* It states the consequence, not
-  the subprocess.
+- `last_error` — a sentence written for a person, e.g. *"We couldn't read all
+  reports from this source. Reports already read are kept; the rest will be
+  tried again shortly."* It states the consequence, not the subprocess.
+  Partial failures are worded as partial: a crawl processes every file it
+  downloaded and only then raises, so "couldn't read reports" would understate
+  work that was in fact committed.
 - `last_error_detail` — the worker's own message, which may name internal paths.
   Returned only when the session's **current** role is `ADMIN`.
 
@@ -144,6 +147,77 @@ when present, rather than deriving support from the URL.
   }
 }
 ```
+
+## PATCH /schedules/&lt;schedule_id&gt;
+
+Changes one schedule's scan frequency. **Administrator only**, matching deletion:
+both change what the shared worker does on every analyst's behalf.
+
+Only `scan_frequency` is mutable. The source URL identifies the schedule (it is
+`UNIQUE`) and the worker has already proven it can collect from that address, so
+moving it is a remove-and-re-add, not an edit.
+
+### Request
+
+**Method:** `PATCH`
+**Path:** `/schedules/<schedule_id>`
+**Content-Type:** `application/json`
+
+```json
+{ "scan_frequency": "DAILY" }
+```
+
+| Field | Type | Required | Values |
+|---|---|---|---|
+| `scan_frequency` | string | Yes | `HOURLY`, `DAILY`, `WEEKLY`, `MONTHLY` (case-insensitive). |
+
+`ARCHIVE` is rejected even though the column's ENUM allows it: it is a
+worker-side parking state, not something an operator selects.
+
+### Effect on `next_run_at`
+
+The next run is shifted by the **difference between the two intervals**, not
+reset to "now":
+
+```
+last run 10:00, WEEKLY, next 17:00 (7h ahead)
+  → DAILY: next becomes tomorrow 10:00 (still 1 day of slack)
+```
+
+Re-scheduling immediately would make an edited source race the worker on a
+shared poll interval and can trigger a burst of scans when several are edited.
+
+A schedule whose `next_run_at` is `NULL` (never run) stays `NULL`, so the worker
+picks it up on its next pass — the same behaviour as creation.
+
+### Successful Response
+
+**Status:** `200 OK` — the full updated row, in the same envelope as
+`GET /schedules`, so the client can replace its row without re-fetching:
+
+```json
+{ "data": [ { "schedule_id": 16, "scan_frequency": "DAILY", … } ] }
+```
+
+### Error Responses
+
+**`400 Bad Request`** — missing or invalid field.
+
+```json
+{ "error": { "code": "MISSING_FIELD", "message": "'scan_frequency' is required." } }
+```
+
+```json
+{ "error": { "code": "INVALID_FREQUENCY", "message": "Frequency must be HOURLY, DAILY, WEEKLY, or MONTHLY." } }
+```
+
+**`401 Unauthorized`** — no authenticated session.
+
+**`403 Forbidden`** — the session's current role is not `ADMIN`.
+
+**`404 Not Found`** — no schedule with that id (`SCHEDULE_NOT_FOUND`).
+
+**`500 Internal Server Error`** — the update could not be applied.
 
 ## DELETE /schedules/&lt;schedule_id&gt;
 

@@ -18,6 +18,7 @@ No database connection is involved: `init_db` validates the files first.
 import shutil
 import sys
 from pathlib import Path
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -126,6 +127,115 @@ def test_late_columns_cover_the_contact_setting():
     `app_settings` table needs `contact` added explicitly."""
     columns = {(table, column) for table, column, _ in db_init.LATE_COLUMNS}
     assert ("app_settings", "contact") in columns
+
+
+def test_fetch_status_enum_is_widened_to_allow_failed():
+    """A new status needs a MODIFY, not an ADD: `CREATE TABLE IF NOT EXISTS`
+    leaves an existing ENUM's value list untouched, so a legacy database would
+    reject the `FAILED` receipt the pipeline writes."""
+    widened = {(table, column): definition for table, column, definition
+               in db_init.WIDENED_ENUMS}
+    definition = widened[("fetches", "status")]
+    assert "FAILED" in definition
+    # The older values must survive, or existing receipts become invalid.
+    assert "DOWNLOADED" in definition
+    assert "PROCESSED" in definition
+
+
+def test_widened_enums_list_does_not_duplicate_late_columns():
+    """One owner per column. Registering it in both places would issue an ADD
+    and a MODIFY for the same column on every startup."""
+    added = {(table, column) for table, column, _ in db_init.LATE_COLUMNS}
+    widened = {(table, column) for table, column, _ in db_init.WIDENED_ENUMS}
+    assert not (added & widened), added & widened
+
+
+def test_widen_enums_skips_a_column_that_already_allows_every_value():
+    """Startup must not issue a table rewrite on every run."""
+    cur = MagicMock()
+    cur.fetchone.side_effect = [
+        {"x": 1},
+        {"COLUMN_TYPE": "enum('DOWNLOADED','PROCESSED','FAILED')"},
+    ]
+    db_init._widen_enums(cur)  # pylint: disable=protected-access
+
+    statements = [call.args[0] for call in cur.execute.call_args_list]
+    assert not any("MODIFY" in statement for statement in statements), statements
+
+
+def test_widen_enums_ignores_case_and_attribute_differences():
+    """Only the value *set* matters, not how MySQL happens to print the type."""
+    cur = MagicMock()
+    cur.fetchone.side_effect = [
+        {"x": 1},
+        {"COLUMN_TYPE": "enum('downloaded','processed','failed')"},
+    ]
+    db_init._widen_enums(cur)  # pylint: disable=protected-access
+
+    statements = [call.args[0] for call in cur.execute.call_args_list]
+    assert not any("MODIFY" in statement for statement in statements), statements
+
+
+def test_widen_enums_modifies_an_older_definition():
+    cur = MagicMock()
+    cur.fetchone.side_effect = [
+        {"x": 1},
+        {"COLUMN_TYPE": "enum('DOWNLOADED','PROCESSED')"},
+    ]
+    db_init._widen_enums(cur)  # pylint: disable=protected-access
+
+    statements = [call.args[0] for call in cur.execute.call_args_list]
+    assert any("MODIFY" in statement and "FAILED" in statement
+               for statement in statements), statements
+
+
+def test_widen_enums_adds_the_column_when_it_is_wholly_absent():
+    cur = MagicMock()
+    cur.fetchone.side_effect = [{"x": 1}, None]
+    db_init._widen_enums(cur)  # pylint: disable=protected-access
+
+    statements = [call.args[0] for call in cur.execute.call_args_list]
+    assert any("ADD COLUMN" in statement and "FAILED" in statement
+               for statement in statements), statements
+
+
+def test_widen_enums_ignores_a_missing_table():
+    cur = MagicMock()
+    cur.fetchone.return_value = None
+    db_init._widen_enums(cur)  # pylint: disable=protected-access
+
+    statements = [call.args[0] for call in cur.execute.call_args_list]
+    assert not any("MODIFY" in statement for statement in statements), statements
+
+
+def test_unique_report_url_index_is_required():
+    """A report URL identifies a report; losing a receipt must not duplicate it."""
+    indexes = {(table, index) for table, index, _, _ in db_init.REQUIRED_INDEXES}
+    assert ("audit_headers", "idx_audit_url_unique") in indexes
+
+
+def test_index_is_skipped_when_the_table_already_holds_duplicates():
+    """`ADD UNIQUE` would abort the whole init on existing duplicate URLs, so
+    the migration reports the problem and leaves the data alone."""
+    cur = MagicMock()
+    # Table exists, index absent, then the duplicate count query.
+    cur.fetchone.side_effect = [{"x": 1}, None, {"groups_found": 2}]
+    db_init._add_missing_indexes(cur)  # pylint: disable=protected-access
+
+    statements = [call.args[0] for call in cur.execute.call_args_list]
+    assert not any("ADD UNIQUE" in statement for statement in statements), statements
+
+
+def test_index_is_added_with_a_prefix_for_the_text_column():
+    cur = MagicMock()
+    cur.fetchone.side_effect = [{"x": 1}, None, {"groups_found": 0}]
+    db_init._add_missing_indexes(cur)  # pylint: disable=protected-access
+
+    statements = [call.args[0] for call in cur.execute.call_args_list]
+    assert any(
+        "ADD UNIQUE INDEX" in statement and "audit_url`(255)" in statement
+        for statement in statements
+    ), statements
 
 
 def test_missing_files_raise_before_connecting(tmp_path):

@@ -139,6 +139,16 @@ def trigger_due_scans(
         if begin_run:
             begin_run(schedule.schedule_id, started_at)
 
+        # Logged before the crawl, not only after it: one pass can take tens of
+        # minutes, and without a starting line the container looks silent and
+        # hung for that whole window.
+        logger.info(
+            "Scanning schedule %s (%s, %s).",
+            schedule.schedule_id,
+            schedule.source_link,
+            schedule.scan_frequency,
+        )
+
         try:
             next_run = calculate_next_run(
                 schedule.next_run_at or started_at, started_at, schedule.scan_frequency
@@ -192,4 +202,9 @@ def trigger_due_scans(
         if save_next_run:
             save_next_run(schedule.schedule_id, next_run)
         schedule.next_run_at = next_run
+        logger.info(
+            "Schedule %s finished; next run at %s.",
+            schedule.schedule_id,
+            next_run.isoformat(timespec="seconds"),
+        )
     return failures

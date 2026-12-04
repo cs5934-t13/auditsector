@@ -20,6 +20,55 @@ def connect_db():
 
 
 # Convention: next_run_at values in MySQL represent UTC.
+def reclaim_orphaned_runs(connection, process_started_at) -> int:
+    """Clears in-progress markers left by a worker that died mid-crawl.
+
+    `begin_run` sets `current_run_started_at` before the crawl and `save_run`
+    clears it on completion. A worker killed between those two writes (pod
+    restart, OOM, SIGKILL) leaves the marker set forever: the UI shows a
+    permanent "Downloading reports…" bar, and nothing else ever clears it
+    because the schedule looks like it is already running.
+
+    A marker older than this process cannot belong to a run *we* are performing,
+    so it is orphaned by definition. Those rows are reset to "never run" rather
+    than to a success or failure: no outcome was observed, so claiming one
+    would be a lie, and clearing `next_run_at` makes the schedule due on this
+    pass so the work is retried immediately.
+
+    Returns how many rows were reclaimed, so the caller can log it.
+    """
+    if process_started_at.utcoffset() is None:
+        # `astimezone` would silently assume local time here, which shifts the
+        # cutoff by the host's offset and could spare a genuinely orphaned row.
+        raise ValueError("process_started_at must include a timezone")
+    started = process_started_at.astimezone(timezone.utc).replace(tzinfo=None)
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                UPDATE schedules
+                SET current_run_started_at = NULL,
+                    run_total = NULL,
+                    run_downloaded = 0,
+                    run_processed = 0,
+                    next_run_at = NULL
+                WHERE current_run_started_at IS NOT NULL
+                  AND current_run_started_at < %s
+                """,
+                (started,),
+            )
+            reclaimed = cursor.rowcount
+
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+
+    return reclaimed
+
+
+# Convention: next_run_at values in MySQL represent UTC.
 def load_schedules(connection) -> list[Schedule]:
     """Read schedules using a connection with dictionary cursors."""
     with connection.cursor() as cursor:

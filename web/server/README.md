@@ -58,6 +58,9 @@ Database host and name are currently hard-coded in `get_db_connection()`
 | `GET /api/audits/risk-over-time` | `/audits/risk-over-time` | session |
 | `GET /api/audits/scan-activity` | `/audits/scan-activity` | session |
 | `GET /api/audits/<audit_id>` | `/audits/<audit_id>` | session |
+| `GET /api/schedules` | `/schedules` | session |
+| `PATCH /api/schedules/<id>` | `/schedules/<id>` | session + `ADMIN` |
+| `DELETE /api/schedules/<id>` | `/schedules/<id>` | session + `ADMIN` |
 | `GET /api/user` | `/user` | session + `ADMIN` |
 | `POST /api/user` | `/user` | session + `ADMIN` |
 | `GET /api/user/<id>` | `/user/<id>` | session (admin, or the user themself) |
