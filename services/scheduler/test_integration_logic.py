@@ -52,6 +52,19 @@ class IntegrationLogicTests(unittest.TestCase):
         callback.assert_called_once_with(schedules[0])
         save.assert_called_once_with(1, NOW, "SUCCESS", NOW + timedelta(weeks=1))
 
+    def test_each_scan_is_logged_when_it_starts_not_only_when_it_finishes(self):
+        """One pass can take tens of minutes; without a start line the worker
+        looks silent and hung for that whole window."""
+        schedule = Schedule(7, "https://example.gov/reports", "DAILY", NOW)
+
+        with self.assertLogs("services.scheduler.scheduler", level="INFO") as logs:
+            trigger_due_scans([schedule], NOW, Mock(), save_result=Mock())
+
+        joined = "\n".join(logs.output)
+        self.assertIn("Scanning schedule 7", joined)
+        self.assertIn("https://example.gov/reports", joined)
+        self.assertIn("Schedule 7 finished", joined)
+
     def test_failure_records_error_retry_and_other_source_still_runs(self):
         callback = Mock(side_effect=[RuntimeError("controlled failure"), None])
         save = Mock()

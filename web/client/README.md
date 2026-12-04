@@ -74,7 +74,8 @@ app/
     ├── pages/
     │   ├── LandingPage.tsx      # Signed out: sign-in + About (eagerly loaded)
     │   ├── HomePage.tsx         # Signed in: overview (lazy)
-    │   ├── AuditReportsPage.tsx # Signed in: reports + scan frequency form (lazy)
+    │   ├── AuditReportsPage.tsx # Signed in: recent reports table (lazy)
+    │   ├── AuditSourcesPage.tsx # Signed in: add a source + manage schedules (lazy)
     │   ├── TagsPage.tsx         # Signed in: tag index, links to /tag/<slug> (lazy)
     │   ├── TagPage.tsx          # Signed in: reports for one tag, /tag/<slug> (lazy)
     │   ├── SettingsPage.tsx     # Signed in: account, help, admin section (lazy)
@@ -176,7 +177,7 @@ Expected response (wrapped in `data`, snake_case or camelCase accepted):
   "data": {
     "organization_name": "City of Alexandria",
     "password_reset_message": "<p>To reset your password, contact the administrators.</p>",
-    "general_help": "<p>For help using Audit Sector, review the guidance below or contact your administrator.</p>",
+    "general_help": "<p>For help using Audit Sector, review the guidance below or contact your administrator.</p><p><strong>Common questions</strong></p><ul><li>Reports are listed newest first; use the audit report filters to narrow the list.</li><li>To change how often a source is scanned, open a source under Sources &amp; Schedules and choose a frequency.</li><li>Forgotten passwords are reset by an administrator.</li></ul>",
     "contact": "<p>Contact us at <a href=\"mailto:team@auditsector.example\">team@auditsector.example</a>.</p>"
   }
 }
@@ -186,7 +187,7 @@ Expected response (wrapped in `data`, snake_case or camelCase accepted):
 |---|---|
 | `organization_name` | Header brand block (heading above "Audit Sector"); plain text |
 | `password_reset_message` | "Forgot password?" dialog; rich text |
-| `general_help` | Help section on the Settings page; rich text |
+| `general_help` | Help section on the Settings page and the collapsed homepage panel; rich text. Includes the common questions, so both surfaces render one editable field |
 | `contact` | Footer's Contact column; rich text |
 
 ### Rich-text settings

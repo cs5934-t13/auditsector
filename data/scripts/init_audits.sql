@@ -14,7 +14,11 @@ CREATE TABLE IF NOT EXISTS audit_headers(
         ON DELETE RESTRICT,
     INDEX idx_audit_schedule_date (schedule_id, audit_date),
     INDEX idx_audit_risk (risk_level),
-    INDEX idx_audit_status (run_status)
+    INDEX idx_audit_status (run_status),
+    -- A report URL identifies one report. The crawler used to rely only on the
+    -- `fetches` receipt to avoid duplicates, so losing a receipt committed the
+    -- same report twice. `audit_url` is TEXT, which needs a prefix length.
+    UNIQUE INDEX idx_audit_url_unique (audit_url(255))
 );
 
 

@@ -4,9 +4,56 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
 
-from services.scheduler.repository import load_schedules, save_next_run, save_run
+from services.scheduler.repository import (
+    load_schedules,
+    reclaim_orphaned_runs,
+    save_next_run,
+    save_run,
+)
 
 class RepositoryTests(unittest.TestCase):
+
+    def test_reclaim_clears_markers_older_than_this_process(self):
+        """A marker from a dead worker is reset to "never run", not to an outcome."""
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.rowcount = 3
+        started = datetime(2026, 12, 4, 7, 0, tzinfo=timezone.utc)
+
+        reclaimed = reclaim_orphaned_runs(connection, started)
+
+        self.assertEqual(reclaimed, 3)
+        sql, parameters = cursor.execute.call_args.args
+        flat = " ".join(sql.split())
+        # Only rows that claim to be running *and* predate this process.
+        self.assertIn("current_run_started_at IS NOT NULL", flat)
+        self.assertIn("current_run_started_at < %s", flat)
+        # The marker and its counters are cleared, so the UI stops showing a run.
+        self.assertIn("current_run_started_at = NULL", flat)
+        self.assertIn("run_downloaded = 0", flat)
+        # Due again now: no outcome was observed, so retry rather than lie.
+        self.assertIn("next_run_at = NULL", flat)
+        # Stored as a naive UTC value, matching every other write.
+        self.assertEqual(parameters, (datetime(2026, 12, 4, 7, 0),))
+        connection.commit.assert_called_once()
+
+    def test_reclaim_co_normalizes_the_offset(self):
+        connection = MagicMock()
+        cursor = connection.cursor.return_value.__enter__.return_value
+        cursor.rowcount = 0
+        # A +02:00 offset must be normalized, not passed through.
+        started = datetime(2026, 12, 4, 9, 0, tzinfo=timezone(timedelta(hours=2)))
+
+        reclaim_orphaned_runs(connection, started)
+
+        _, parameters = cursor.execute.call_args.args
+        self.assertEqual(parameters, (datetime(2026, 12, 4, 7, 0),))
+
+    def test_reclaim_rejects_a_naive_timestamp(self):
+        """A naive value would be read as local time, silently shifting the cutoff."""
+        connection = MagicMock()
+        with self.assertRaises(ValueError):
+            reclaim_orphaned_runs(connection, datetime(2026, 12, 4, 7, 0))
 
     def test_save_run_records_a_successful_run(self):
         connection = MagicMock()
@@ -44,7 +91,7 @@ class RepositoryTests(unittest.TestCase):
             connection, 7, started, "ERROR", started,
             failure={
                 "error_code": "SOURCE_UNREADABLE",
-                "error": "We couldn't read reports from this source.",
+                "error": "We couldn't read all reports from this source.",
                 "error_detail": "No report links found; check the collection page selector",
             },
         )
@@ -54,7 +101,7 @@ class RepositoryTests(unittest.TestCase):
         # separately for administrators.
         self.assertEqual(parameters["error_code"], "SOURCE_UNREADABLE")
         self.assertEqual(
-            parameters["last_error"], "We couldn't read reports from this source."
+            parameters["last_error"], "We couldn't read all reports from this source."
         )
         self.assertEqual(
             parameters["last_error_detail"],

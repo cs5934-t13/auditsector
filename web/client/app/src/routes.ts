@@ -11,6 +11,8 @@ export const ROUTES = {
   landing: '/',
   home: '/home',
   auditReports: '/audits',
+  /** Where sources are registered and their schedules managed. */
+  auditSources: '/sources',
   /** Audit report detail page. Use `auditReportPath` to build a concrete URL. */
   auditReport: '/audits/:auditId',
   tags: '/tags',

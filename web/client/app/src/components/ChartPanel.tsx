@@ -30,6 +30,12 @@ interface ChartPanelProps {
   pointCount: number;
   /** Layout overrides forwarded to the surrounding panel. */
   sx?: SxProps<Theme>;
+  /**
+   * Optional control (e.g. an interval toggle) rendered beside the heading.
+   * Placed in the framing rather than the chart so it stays reachable while the
+   * series is loading or has failed.
+   */
+  control?: ReactNode;
   /** The chart itself. Only rendered when `pointCount > 0`. */
   children: ReactNode;
 }
@@ -52,6 +58,7 @@ export default function ChartPanel({
   emptyMessage,
   pointCount,
   sx,
+  control,
   children,
 }: ChartPanelProps) {
   return (
@@ -62,9 +69,21 @@ export default function ChartPanel({
       aria-busy={loading}
       sx={[{ scrollMarginTop: SCROLL_OFFSET }, ...(Array.isArray(sx) ? sx : [sx])]}
     >
-      <Typography id={headingId} variant="h5" component="h2">
-        {title}
-      </Typography>
+      <Stack
+        direction="row"
+        spacing={2}
+        sx={{
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: 1,
+        }}
+      >
+        <Typography id={headingId} variant="h5" component="h2">
+          {title}
+        </Typography>
+        {control}
+      </Stack>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, mb: 2 }}>
         {summary}
       </Typography>
