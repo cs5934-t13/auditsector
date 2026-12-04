@@ -11,6 +11,7 @@ import PageSection from '../components/PageSection';
 import RecentAuditsGrid from '../components/RecentAuditsGrid';
 import RiskLevelChart from '../components/RiskLevelChart';
 import ScanActivityChart from '../components/ScanActivityChart';
+import TagTrendChart from '../components/TagTrendChart';
 import { useAuth } from '../auth/AuthContext';
 import { ROUTES } from '../routes';
 
@@ -44,8 +45,8 @@ export default function HomePage() {
             {/*
               Each panel below owns its own `<section>` and heading id, so the
               quick-links rail can still scroll to `#recent-audits`,
-              `#risk-levels`, and `#scan-activity`. Wrapping them in another
-              section here would nest identical landmarks.
+              `#risk-levels`, `#scan-activity`, and `#tag-trends`. Wrapping them
+              in another section here would nest identical landmarks.
             */}
             <RecentAuditsGrid />
 
@@ -71,6 +72,7 @@ export default function HomePage() {
 
             <RiskLevelChart />
             <ScanActivityChart />
+            <TagTrendChart />
           </Stack>
 
           <HomeSidebar />

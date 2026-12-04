@@ -43,6 +43,11 @@ export const HOME_SIDEBAR: readonly HomeSidebarItem[] = [
     anchor: 'risk-levels',
   },
   {
+    label: 'Tag trends',
+    description: 'How often each topic is tagged over time.',
+    anchor: 'tag-trends',
+  },
+  {
     label: 'Recent audits',
     description: 'The latest reports published by your sources.',
     anchor: 'recent-audits',
