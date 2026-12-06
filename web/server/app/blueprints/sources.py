@@ -3,7 +3,7 @@
 from urllib.parse import urlparse
 
 import pymysql
-from flask import Blueprint, request, session
+from flask import Blueprint, current_app, request, session
 
 import db
 import routing
@@ -106,11 +106,13 @@ def add_source():
             400,
         )
 
+    operation = "connecting to the database"
     try:
         conn = db.get_db_connection()
 
         with conn:
             with conn.cursor() as cur:
+                operation = "looking up the source owner"
                 cur.execute(
                     """
                     SELECT user_id
@@ -130,6 +132,7 @@ def add_source():
 
                 user_id = row["user_id"]
 
+                operation = "inserting the schedule"
                 if source_type is None:
                     # Preserve untyped clients and pre-upgrade databases.
                     cur.execute(
@@ -146,6 +149,7 @@ def add_source():
                     )
 
                 schedule_id = cur.lastrowid
+                operation = "committing the schedule"
                 conn.commit()
 
         return {
@@ -164,6 +168,7 @@ def add_source():
         }, 201
 
     except pymysql.MySQLError:
+        current_app.logger.exception("Failed while %s for POST /sources", operation)
         return routing.error_response(
             "INTERNAL_SERVER_ERROR",
             "Unable to connect to or update the database.",

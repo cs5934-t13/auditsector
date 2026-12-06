@@ -46,6 +46,7 @@ class SupportHelperTests(unittest.TestCase):
             "https://www.azauditor.gov/counties/maricopa-county": "maricopa_az",
             "https://www.cityofsacramento.gov/auditor": "sacramento_ca",
             "https://www.sandiego.gov/auditor/reports": "san_diego_ca",
+            "https://www.sf.gov/controller-report-portal": "san_francisco_ca",
             "https://www.sf.gov/information--city-services-auditor": "san_francisco_ca",
             "https://auditor.virginiabeach.gov/": "virginia_beach_va",
         }

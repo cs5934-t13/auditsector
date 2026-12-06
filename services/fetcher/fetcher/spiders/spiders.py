@@ -1,5 +1,7 @@
 """Spiders for the remaining collection pages in services/sample_pages.csv."""
 
+from urllib.parse import urlsplit
+
 from fetcher.spiders import BaseSpider
 
 
@@ -147,9 +149,47 @@ class SanDiegoCASpider(PdfListingSpider):
 
 class SanFranciscoCASpider(PdfListingSpider):
     name = "san_francisco_ca"
-    start_urls = ["https://www.sf.gov/information--city-services-auditor"]
+    start_urls = ["https://www.sf.gov/controller-report-portal"]
     custom_settings = {"FILES_STORE": "./files/san_francisco_ca"}
     pdf_xpath = "//main//a[contains(translate(@href, 'PDF', 'pdf'), '.pdf')]/@href"
+    documents_url = "https://www.sf.gov/api/documents?offset={offset}&limit=100&collection=2"
+
+    def parse(self, response):
+        if urlsplit(response.url).path.rstrip("/") != "/controller-report-portal":
+            yield from super().parse(response)
+            return
+
+        yield response.follow(
+            self.documents_url.format(offset=0),
+            callback=self.parse_documents,
+            cb_kwargs={"offset": 0, "pdf_urls": []},
+        )
+
+    def parse_documents(self, response, offset, pdf_urls):
+        data = response.json()
+        items = data["items"]
+        total = data["meta"]["total_count"]
+        if not isinstance(items, list) or type(total) is not int or total < 0:
+            raise ValueError("Invalid San Francisco document API response")
+        if not items and offset < total:
+            raise ValueError("San Francisco document API returned an incomplete page")
+
+        for item in items:
+            url = item["file"]
+            if not isinstance(url, str) or not url:
+                raise ValueError("San Francisco document has no file URL")
+            if urlsplit(url).path.lower().endswith(".pdf"):
+                pdf_urls.append(response.urljoin(url))
+
+        next_offset = offset + len(items)
+        if next_offset < total:
+            yield response.follow(
+                self.documents_url.format(offset=next_offset),
+                callback=self.parse_documents,
+                cb_kwargs={"offset": next_offset, "pdf_urls": pdf_urls},
+            )
+        else:
+            yield {"file_urls": self.new_files(pdf_urls)}
 
 
 class SanJoseCASpider(PdfListingSpider):

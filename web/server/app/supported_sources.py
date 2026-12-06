@@ -108,7 +108,7 @@ SUPPORTED_SOURCES = (
         "spider": "san_francisco_ca",
         "label": "San Francisco City Services Auditor",
         "hosts": ("www.sf.gov", "sf.gov"),
-        "paths": ("/information--city-services-auditor",),
+        "paths": ("/controller-report-portal", "/information--city-services-auditor"),
         "match": EXACT,
     },
     {

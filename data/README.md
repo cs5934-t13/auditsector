@@ -16,7 +16,7 @@ podman build -t data data
 
 1. Connects to MySQL and creates the `auditsector` database if needed.
 2. Runs the SQL files in `SQL_FILES` order:
-   `init_users.sql`, `init_schedules.sql`, `init_audits.sql`,
+   `init_users.sql`, `init_schedules.sql`, `init_scan_runs.sql`, `init_audits.sql`,
    `init_tag_data.sql`, `init_settings.sql`, `init_fetches.sql`.
 3. Appends `init_data.sql` when `LOAD_DUMMY_DATA=true`.
 
@@ -53,6 +53,7 @@ Only the `db` container serves MySQL (port `3306`).
 |---|---|
 | `init_users.sql` | `users` |
 | `init_schedules.sql` | `schedules` (FK → `users`) |
+| `init_scan_runs.sql` | `scan_runs` (FK → `schedules`) |
 | `init_audits.sql` | `audit_headers`, `tags`, `audit_tags` |
 | `init_tag_data.sql` | Seed tags (the initial, open tag set) |
 | `init_settings.sql` | `app_settings` (single row, `settings_id = 1`) |

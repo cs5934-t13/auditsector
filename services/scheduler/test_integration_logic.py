@@ -88,6 +88,7 @@ class IntegrationLogicTests(unittest.TestCase):
             "https://www.portland.gov/auditor/audit-services": "portland_audit_services",
             "https://www.cityofsacramento.gov/auditor": "sacramento_ca",
             "https://www.sandiego.gov/auditor/reports": "san_diego_ca",
+            "https://www.sf.gov/controller-report-portal": "san_francisco_ca",
             "https://www.sf.gov/information--city-services-auditor": "san_francisco_ca",
             "https://www.sanjoseca.gov/your-government/appointees/city-auditor/audit-reports-4828": "san_jose_ca",
             "https://auditor.virginiabeach.gov/": "virginia_beach_va",

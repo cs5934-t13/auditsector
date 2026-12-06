@@ -59,6 +59,10 @@ def test_every_seed_file_exists_in_the_repo():
     assert not missing, f"SQL_FILES references missing files: {missing}"
 
 
+def test_scan_runs_schema_follows_schedules():
+    assert db_init.SQL_FILES.index("init_schedules.sql") < db_init.SQL_FILES.index("init_scan_runs.sql")
+
+
 def test_tag_seed_is_registered_and_includes_every_tag():
     assert "init_tag_data.sql" in db_init.SQL_FILES
 
