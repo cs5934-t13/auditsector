@@ -53,7 +53,7 @@ RISK_GUIDANCE = {
 _TAG_LEVELS = ", ".join(RISK_LEVELS)
 
 #: Bounds the prompt the same way the summary alone was bounded.
-MAX_TEXT_CHARS = 12000
+MAX_TEXT_CHARS = 50000
 
 _FENCE_RE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
 _WS_RE = re.compile(r"\s+")
@@ -81,27 +81,84 @@ SUMMARY REQUIREMENTS:
 - Do not invent facts
 - Use only information supported by the audit text
 
+
 RISK LEVEL:
 Choose exactly one of: {_TAG_LEVELS}
-Base the level on the MOST SERIOUS finding the report substantiates, not on the
-number of findings and not on the audit's subject matter. A report about a
-sensitive topic that found nothing wrong is INFO. Do not inflate the level, and
-do not infer wrongdoing the report does not state.
 
-- INFO: {RISK_GUIDANCE["INFO"]}
-- LOW: {RISK_GUIDANCE["LOW"]}
-- MEDIUM: {RISK_GUIDANCE["MEDIUM"]}
-- HIGH: {RISK_GUIDANCE["HIGH"]}
-- CRITICAL: {RISK_GUIDANCE["CRITICAL"]}
+PURPOSE:
+Assign a preliminary severity rating to the findings documented
+in the audited organization. This rating helps the City of
+Alexandria identify potentially important government audits
+for further review.
 
-Guidance reference:
+This is NOT an assessment of Alexandria's actual risk exposure.
+Do not assume that weaknesses identified in another government
+also exist in Alexandria.
+
+EVALUATION CRITERIA:
+Evaluate the report using the following factors:
+
+1. EVIDENCE:
+   Distinguish substantiated audit findings from hypothetical
+   concerns, general recommendations, and potential risks.
+   Give greater weight to findings supported by audit testing.
+
+2. IMPACT:
+   Evaluate documented financial, operational, legal, security,
+   and public safety consequences. Distinguish actual impacts
+   from possible future consequences.
+
+3. SCOPE:
+   Consider whether weaknesses are isolated, recurring,
+   widespread, or systemic. Consider the importance of
+   the affected operations or government services.
+
+4. CORRECTIVE ACTIONS:
+   Consider existing controls and documented remediation.
+   Do not assume planned improvements have been completed.
+   Distinguish verified corrective actions from promises
+   or recommendations.
+
+5. OVERALL SEVERITY:
+   Evaluate the report as a whole, giving appropriate weight
+   to the most serious substantiated findings while considering
+   their scope, context, and any verified mitigating factors.
+   A single severe finding may still justify HIGH or CRITICAL.
+
+SEVERITY DEFINITIONS:
 {guidance}
+
+CLASSIFICATION RULES:
+- Rate the seriousness of the documented audit findings,
+  not the importance or sensitivity of the audit topic.
+- A cybersecurity, financial, or public safety audit is not
+  automatically HIGH or CRITICAL.
+- Reserve CRITICAL for exceptional, substantiated findings
+  with severe or systemic consequences.
+- Do not treat hypothetical worst-case scenarios as
+  confirmed consequences.
+- Do not exaggerate isolated or minor weaknesses.
+- Do not minimize serious findings simply because the
+  report also identifies effective controls elsewhere.
+- Consider verified remediation without assuming that
+  unverified improvements are complete.
+- Do not assume findings from another municipality apply
+  to Alexandria.
+- If there are no actionable adverse findings, choose INFO.
+- When evidence is incomplete, avoid unsupported escalation
+  without dismissing clearly documented serious problems.
+- Base the rating only on the supplied audit text.
+
+Before selecting the final severity, internally evaluate
+the documented evidence, impact, scope, and corrective
+actions against the five severity definitions.
 
 Return JSON only, in exactly this shape:
 {{
   "summary": "The four-sentence summary.",
   "risk_level": "MEDIUM"
 }}
+
 
 AUDIT TEXT:
 {audit_text[:MAX_TEXT_CHARS]}

@@ -103,7 +103,7 @@ Rules:
 
 AUDIT TEXT:
 
-{audit_text[:12000]}
+{audit_text[:50000]}
 """
 
     headers = {
