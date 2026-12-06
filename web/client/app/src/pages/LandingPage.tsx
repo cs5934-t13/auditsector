@@ -16,7 +16,7 @@ const aboutItems = [
   {
     title: 'Review',
     description:
-      'Browse recent audit reports with risk levels and scan status.',
+      'Browse recent audit reports with risk levels, sources and publication dates.',
   },
   {
     title: 'Organize',

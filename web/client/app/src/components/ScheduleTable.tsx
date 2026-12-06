@@ -25,11 +25,13 @@ import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import type { SxProps, Theme } from '@mui/material/styles';
 import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import EditOutlinedIcon from '@mui/icons-material/EditOutlined';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import {
   deleteSchedule,
   fetchSchedules,
   ScheduleApiError,
+  updateSchedule,
   type Schedule,
 } from '../api/schedules';
 import { useAuth } from '../auth/AuthContext';
@@ -40,6 +42,12 @@ import {
   runProgressLabel,
   runProgressPercent,
 } from '../content/schedules';
+import {
+  SCAN_FREQUENCIES,
+  scanFrequencyOption,
+  type ScanFrequency,
+} from '../content/frequencies';
+import ScanFrequencySelect from './ScanFrequencySelect';
 import SectionPanel from './SectionPanel';
 
 type LoadResult =
@@ -108,6 +116,27 @@ interface ConfirmState {
   error: string | null;
 }
 
+/** Which row is being edited, and the value currently chosen in its select. */
+interface EditState {
+  scheduleId: number;
+  frequency: ScanFrequency;
+  submitting: boolean;
+  error: string | null;
+}
+
+/**
+ * The four editable frequencies, or `WEEKLY` when the stored value is not one.
+ *
+ * `scan_frequency` is an ENUM that includes `ARCHIVE`; a parked row cannot be
+ * mapped onto the select, and opening the editor on it should start from a
+ * usable value rather than crash.
+ */
+function editableFrequency(value: string): ScanFrequency {
+  return SCAN_FREQUENCIES.some((option) => option.value === value)
+    ? (value as ScanFrequency)
+    : 'WEEKLY';
+}
+
 /**
  * Scan schedules: what the worker is watching, its last result, and next run.
  *
@@ -121,6 +150,8 @@ export default function ScheduleTable({ sx }: { sx?: SxProps<Theme> }) {
   const [result, setResult] = useState<LoadResult | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [edit, setEdit] = useState<EditState | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [removed, setRemoved] = useState<string | null>(null);
 
   useEffect(() => {
@@ -185,6 +216,46 @@ export default function ScheduleTable({ sx }: { sx?: SxProps<Theme> }) {
     }
   }, [reload]);
 
+  const submitFrequency = useCallback(async () => {
+    if (!edit) return;
+    setNotice(null);
+    setEdit({ ...edit, submitting: true, error: null });
+
+    try {
+      const updated = await updateSchedule(edit.scheduleId, edit.frequency);
+      // Replace the row in place so the new `next_run_at` shows immediately
+      // without a full reload (which would also re-fetch every other row).
+      setResult((current) =>
+        current && current.data
+          ? {
+              data: current.data.map((row) =>
+                row.schedule_id === updated.schedule_id ? updated : row,
+              ),
+            }
+          : current,
+      );
+      setEdit(null);
+      setNotice(
+        `Scan frequency updated to ${scanFrequencyOption(
+          editableFrequency(updated.scan_frequency),
+        ).label.toLowerCase()}.`,
+      );
+    } catch (failure) {
+      setEdit((current) =>
+        current
+          ? {
+              ...current,
+              submitting: false,
+              error:
+                failure instanceof ScheduleApiError
+                  ? failure.message
+                  : 'The schedule could not be updated.',
+            }
+          : current,
+      );
+    }
+  }, [edit]);
+
   const rows = result?.data ?? [];
   const loading = result === null && isAuthenticated;
 
@@ -214,6 +285,12 @@ export default function ScheduleTable({ sx }: { sx?: SxProps<Theme> }) {
       {removed && (
         <Alert severity="success" onClose={() => setRemoved(null)} sx={{ mb: 2 }}>
           Removed the schedule for {removed}.
+        </Alert>
+      )}
+
+      {notice && (
+        <Alert severity="success" onClose={() => setNotice(null)} sx={{ mb: 2 }}>
+          {notice}
         </Alert>
       )}
 
@@ -258,7 +335,63 @@ export default function ScheduleTable({ sx }: { sx?: SxProps<Theme> }) {
                     <TableCell sx={{ maxWidth: 380 }}>
                       <SourceLink href={schedule.source_link} />
                     </TableCell>
-                    <TableCell>{schedule.scan_frequency}</TableCell>
+                    <TableCell>
+                      {isAdmin && edit?.scheduleId === schedule.schedule_id ? (
+                        <Stack spacing={0.5} sx={{ minWidth: 160 }}>
+                          <ScanFrequencySelect
+                            id={`schedule-frequency-${schedule.schedule_id}`}
+                            value={edit.frequency}
+                            onChange={(next) => setEdit({ ...edit, frequency: next })}
+                            disabled={edit.submitting}
+                          />
+                          <Stack direction="row" spacing={1}>
+                            <Button
+                              size="small"
+                              variant="contained"
+                              onClick={submitFrequency}
+                              disabled={edit.submitting}
+                            >
+                              {edit.submitting ? 'Saving…' : 'Save'}
+                            </Button>
+                            <Button
+                              size="small"
+                              onClick={() => setEdit(null)}
+                              disabled={edit.submitting}
+                            >
+                              Cancel
+                            </Button>
+                          </Stack>
+                          {edit.error && (
+                            <Typography variant="caption" color="error.main">
+                              {edit.error}
+                            </Typography>
+                          )}
+                        </Stack>
+                      ) : (
+                        <Stack direction="row" spacing={0.5} alignItems="center">
+                          <Typography variant="body2">
+                            {schedule.scan_frequency}
+                          </Typography>
+                          {isAdmin && (
+                            <IconButton
+                              size="small"
+                              aria-label={`Change scan frequency for ${name}`}
+                              title="Change scan frequency"
+                              onClick={() =>
+                                setEdit({
+                                  scheduleId: schedule.schedule_id,
+                                  frequency: editableFrequency(schedule.scan_frequency),
+                                  submitting: false,
+                                  error: null,
+                                })
+                              }
+                            >
+                              <EditOutlinedIcon fontSize="inherit" />
+                            </IconButton>
+                          )}
+                        </Stack>
+                      )}
+                    </TableCell>
                     <TableCell>
                       <StatusChip schedule={schedule} />
                     </TableCell>

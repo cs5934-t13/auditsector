@@ -226,6 +226,97 @@ class TestActivityEndpoints(unittest.TestCase):
 
         self.assertEqual(response.get_json()["data"][0]["total"], 3)
 
+    def test_published_over_time_buckets_on_audit_date(self):
+        """The reports' own timeline, not the scanner's insertion order."""
+        self._sign_in()
+        rows = [{"bucket": date(2026, 2, 1), "total": 6}]
+
+        with patch("db.get_db_connection", return_value=self._connection(rows)) as connect:
+            response = self.client.get(
+                "/audits/published-over-time"
+                "?start_date=2026-01-01&end_date=2026-03-31&interval=MONTH"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()["data"]
+        self.assertEqual([point["total"] for point in data], [0, 6, 0])
+        self.assertEqual(data[1]["label"], "Feb")
+
+        # The SQL must filter and group on `audit_date`; using `created_at` here
+        # would silently turn this back into the scan chart.
+        sql = connect.return_value.cursor.return_value.__enter__.return_value.execute.call_args.args[0]
+        self.assertIn("audit_date", sql)
+        self.assertNotIn("created_at", sql)
+
+    def test_published_and_scan_activity_are_independent(self):
+        """Same request window, different columns, so different totals."""
+        self._sign_in()
+        published = [{"bucket": date(2026, 1, 1), "total": 2}]
+        scanned = [{"bucket": date(2026, 1, 1), "total": 9}]
+        query = "?start_date=2026-01-01&end_date=2026-01-31&interval=MONTH"
+
+        with patch("db.get_db_connection", return_value=self._connection(published)):
+            published_total = self.client.get(
+                "/audits/published-over-time" + query
+            ).get_json()["data"][0]["total"]
+        with patch("db.get_db_connection", return_value=self._connection(scanned)):
+            scanned_total = self.client.get(
+                "/audits/scan-activity" + query
+            ).get_json()["data"][0]["total"]
+
+        self.assertEqual(published_total, 2)
+        self.assertEqual(scanned_total, 9)
+
+    def test_published_over_time_accepts_a_yearly_interval(self):
+        """The homepage offers a Yearly view; publication dates are often years
+        old, so the default DAY/WEEK/MONTH set would reject the request."""
+        self._sign_in()
+        rows = [{"bucket": "2023-01-01", "total": 25}]
+
+        with patch("db.get_db_connection", return_value=self._connection(rows)):
+            response = self.client.get(
+                "/audits/published-over-time"
+                "?start_date=2022-01-01&end_date=2026-12-31&interval=YEAR"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        data = response.get_json()["data"]
+        self.assertEqual(len(data), 5)
+        self.assertEqual(data[1]["period"], "2023")
+        self.assertEqual(data[1]["label"], "2023")
+        self.assertEqual(data[1]["total"], 25)
+
+    def test_published_over_time_still_rejects_day(self):
+        """Publication dates are not read per day; DAY stays out of the set."""
+        self._sign_in()
+        response = self.client.get("/audits/published-over-time?interval=DAY")
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()["error"]["code"], "INVALID_DATE_RANGE")
+
+    def test_published_over_time_rejects_a_bad_range(self):
+        self._sign_in()
+        response = self.client.get(
+            "/audits/published-over-time?start_date=2026-05-01&end_date=2026-01-01"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.get_json()["error"]["code"], "INVALID_DATE_RANGE")
+
+    def test_published_over_time_requires_a_session(self):
+        response = self.client.get("/audits/published-over-time")
+        self.assertEqual(response.status_code, 401)
+
+    def test_published_over_time_reports_a_database_failure(self):
+        import pymysql
+
+        self._sign_in()
+        with patch("db.get_db_connection", side_effect=pymysql.MySQLError("boom")):
+            response = self.client.get("/audits/published-over-time")
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(
+            response.get_json()["error"]["message"],
+            "Unable to aggregate published reports.",
+        )
+
     def test_endpoints_require_a_session(self):
         for path in ("/audits/risk-over-time", "/audits/scan-activity"):
             response = self.client.get(path)

@@ -14,6 +14,7 @@ export const publicNav: readonly NavItem[] = [
 export const appNav: readonly NavItem[] = [
   { label: 'Home', path: ROUTES.home },
   { label: 'Audit Reports', path: ROUTES.auditReports },
+  { label: 'Sources', path: ROUTES.auditSources },
   { label: 'Tags', path: ROUTES.tags },
   { label: 'Settings', path: ROUTES.settings },
 ] as const;

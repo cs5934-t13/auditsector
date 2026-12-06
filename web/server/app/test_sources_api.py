@@ -199,6 +199,63 @@ class AddSourceTests(unittest.TestCase):
             self.assertEqual(response.json["error"]["code"], "USER_MISMATCH")
             connect.assert_not_called()
 
+
+class DuplicateSourceTests(AddSourceTests):
+    """Re-adding a source is a conflict, not a server fault.
+
+    `schedules.source_link` is UNIQUE. This used to surface as a generic
+    500 "Unable to connect to or update the database", which told the user the
+    database was unreachable when the source was simply already scheduled.
+    """
+
+    def _duplicate_connection(self):
+        conn, cursor = _connection()
+        cursor.execute.side_effect = [
+            None,  # the `users` lookup
+            pymysql.err.IntegrityError(
+                1062,
+                "Duplicate entry 'https://www.seattle.gov/city-auditor/reports' "
+                "for key 'schedules.source_link'",
+            ),
+        ]
+        return conn
+
+    def test_duplicate_source_returns_409(self):
+        with patch("db.get_db_connection", return_value=self._duplicate_connection()):
+            response = self.client.post(
+                "/sources",
+                query_string={
+                    "source": "https://www.seattle.gov/city-auditor/reports",
+                    "type": "COLLECTION",
+                },
+            )
+
+        self.assertEqual(response.status_code, 409)
+        body = response.get_json()["error"]
+        self.assertEqual(body["code"], "SOURCE_EXISTS")
+        # The message must say "already added", not imply an outage.
+        self.assertNotIn("database", body["message"].lower())
+        self.assertIn("already", body["message"].lower())
+
+    def test_other_integrity_errors_are_still_500(self):
+        conn, cursor = _connection()
+        cursor.execute.side_effect = [
+            None,
+            # 1452 is a foreign-key failure: a real fault, not a duplicate.
+            pymysql.err.IntegrityError(1452, "Cannot add or update a child row"),
+        ]
+
+        with patch("db.get_db_connection", return_value=conn):
+            response = self.client.post(
+                "/sources",
+                query_string={
+                    "source": "https://www.seattle.gov/city-auditor/reports",
+                    "type": "COLLECTION",
+                },
+            )
+
+        self.assertEqual(response.status_code, 500)
+
     def test_typed_insert_failure_remains_a_generic_database_error(self):
         conn, cursor = _connection()
         cursor.execute.side_effect = [None, pymysql.OperationalError(1054, "private database detail")]

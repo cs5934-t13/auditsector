@@ -7,10 +7,13 @@ import Typography from '@mui/material/Typography';
 import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import { Link as RouterLink } from 'react-router-dom';
 import HomeSidebar from '../components/HomeSidebar';
+import HomeHelpPanel from '../components/HomeHelpPanel';
 import PageSection from '../components/PageSection';
 import RecentAuditsGrid from '../components/RecentAuditsGrid';
 import RiskLevelChart from '../components/RiskLevelChart';
 import ScanActivityChart from '../components/ScanActivityChart';
+import PublishedOverTimeChart from '../components/PublishedOverTimeChart';
+import TagTrendChart from '../components/TagTrendChart';
 import { useAuth } from '../auth/AuthContext';
 import { ROUTES } from '../routes';
 
@@ -41,11 +44,24 @@ export default function HomePage() {
               Welcome back{user ? `, ${user.username}` : ''}.
             </Typography>
 
+            {/* Collapsed by default: the homepage is for reading reports, but
+                the organization's help text still needs a home.
+
+                The Box is load-bearing, not decoration. MUI's Accordion applies
+                `.expanded:first-of-type { margin-top: 0 }`, so while collapsed it
+                inherits the Stack's 24px top margin but on expand it becomes the
+                first `section` in this Stack and the margin is removed — the
+                panel visibly jumped upward. Inside a wrapper it is no longer a
+                `:first-of-type` section, so the margin stays put. */}
+            <Box>
+              <HomeHelpPanel />
+            </Box>
+
             {/*
               Each panel below owns its own `<section>` and heading id, so the
               quick-links rail can still scroll to `#recent-audits`,
-              `#risk-levels`, and `#scan-activity`. Wrapping them in another
-              section here would nest identical landmarks.
+              `#risk-levels`, `#scan-activity`, and `#tag-trends`. Wrapping them
+              in another section here would nest identical landmarks.
             */}
             <RecentAuditsGrid />
 
@@ -70,7 +86,11 @@ export default function HomePage() {
             </Stack>
 
             <RiskLevelChart />
+            {/* Scanned and published sit together: their gap *is* the backlog
+                of older reports the scanner picked up. */}
             <ScanActivityChart />
+            <PublishedOverTimeChart />
+            <TagTrendChart />
           </Stack>
 
           <HomeSidebar />
