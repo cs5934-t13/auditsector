@@ -26,8 +26,11 @@ class PromptTests(unittest.TestCase):
         self.assertIn("JSON", prompt)
 
     def test_truncates_long_text(self):
-        prompt = build_prompt("x" * 50000)
-        self.assertLess(len(prompt), 50000)
+        audit_text = "A" * 50000 + "B" * 1000
+        prompt = build_prompt(audit_text)
+
+        self.assertIn("A" * 50000, prompt)
+        self.assertNotIn("B" * 1000, prompt)
 
     def test_keeps_summary_rules(self):
         prompt = build_prompt("an audit report")

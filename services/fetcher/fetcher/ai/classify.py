@@ -53,7 +53,7 @@ RISK_GUIDANCE = {
 _TAG_LEVELS = ", ".join(RISK_LEVELS)
 
 #: Bounds the prompt the same way the summary alone was bounded.
-MAX_TEXT_CHARS = 12000
+MAX_TEXT_CHARS = 50000
 
 _FENCE_RE = re.compile(r"^\s*```(?:json)?\s*|\s*```\s*$", re.IGNORECASE)
 _WS_RE = re.compile(r"\s+")
