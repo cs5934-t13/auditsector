@@ -1,7 +1,7 @@
 CREATE TABLE IF NOT EXISTS fetches (
     fetch_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     spider_id VARCHAR(255) NOT NULL,
-    fetch_url VARCHAR(255) NOT NULL,
+    fetch_url VARCHAR(500) NOT NULL,
     fetched_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     -- DOWNLOADED means the file is on disk but not yet in `audit_headers`;
     -- PROCESSED means the report was committed; FAILED means the file is
