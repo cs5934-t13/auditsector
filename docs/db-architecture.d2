@@ -1,0 +1,31 @@
+"""
+To edit and render this diagram, go to https://play.d2lang.com/
+and copy/paste this file into the editor.
+
+When done editing, copy from the d2 editor and update this file with the new code.
+"""
+
+# Configuration
+vars: {
+  d2-config: {
+    layout-engine: tala
+    theme-id: 101
+  }
+}
+
+# Web Application
+# Database
+db: Database\n(MySQL Container) {
+  label.near: top-center
+  users: Users
+  audit_headers: Audit\nSummaries
+  tags: Tags
+  schedules: Schedules
+  scan_runs: Scan Runs
+  settings: Settings
+
+  audit_headers -- tags: Audit Tags
+  audit_headers -- schedules
+  scan_runs -- schedules
+  schedules -> users: created by
+}

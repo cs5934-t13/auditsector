@@ -1,0 +1,38 @@
+"""
+To edit and render this diagram, go to https://play.d2lang.com/
+and copy/paste this file into the editor.
+
+When done editing, copy from the d2 editor and update this file with the new code.
+"""
+
+# Configuration
+vars: {
+  d2-config: {
+    layout-engine: tala
+    theme-id: 101
+  }
+}
+
+app: Application\n(Kubernetes Pod) {
+  label.near: top-center
+  # Web Application
+  client: Web Client-Side\n(Node.js Container) {}
+  server: Web Server-Side\n(Python Container) {}
+  client <-> server
+
+  # Services
+  services: Services\n(Debian Container) {}
+
+  # Database
+  db: Database\n(MySQL Container) {}
+  server <-> db
+  services <-> db
+}
+
+# External Components
+llm: Third-Party\nLLM API {}
+eaw: External\nAudit Websites {}
+
+# External Component Connections
+llm <-> app.services
+eaw <-> app.services

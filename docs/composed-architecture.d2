@@ -1,0 +1,48 @@
+"""
+To edit and render this diagram, go to https://play.d2lang.com/
+and copy/paste this file into the editor.
+
+When done editing, copy from the d2 editor and update this file with the new code.
+"""
+
+# Configuration
+vars: {
+  d2-config: {
+    layout-engine: tala
+    theme-id: 101
+  }
+}
+
+app: Application\n(Kubernetes Pod) {
+  label.near: top-center
+  # Web Application
+  client: @web-architecture.client
+  server: @web-architecture.server
+  client.webserver <-> server.api: Proxy
+  client.frontend <-> server.api: REST API\nJSON Requests and Responses
+  server.api <-> db.users: User Management\nand Login
+
+  # Services
+  services: @services-architecture.services
+  services.fetcher.pipeline -> db.audit_headers: Validated Tags\n& Summaries
+  services.scheduler <- db.schedules: Get schedule
+
+  # Database
+  db: @db-architecture.db
+  server.api <-> db.schedules: User Updates\nScheduled Reports
+  server.api <-> db.audit_headers: Report Queries\nResults
+  server.api <-> db.settings: Update and\nRetrieve Settings
+  services.fetcher.pipeline -> db.scan_runs: Report Metadata\nProcessing Status
+  services.fetcher.ai <- db.tags: Retrieve tags
+}
+
+# External Components
+llm: Third-Party\nLLM API {}
+eaw: External\nAudit Websites {}
+
+# External Component Connections
+
+app.services.fetcher.ai -> llm: HTTPS POST\nReport Text & Analysis Prompt
+llm -> app.services.fetcher.ai: JSON Response\nTags & Summary
+app.services.fetcher.spiders -> eaw: HTTPS GET
+eaw -> app.services.fetcher.pipeline: Download PDF Reports

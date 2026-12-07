@@ -1,0 +1,38 @@
+"""
+To edit and render this diagram, go to https://play.d2lang.com/
+and copy/paste this file into the editor.
+
+When done editing, copy from the d2 editor and update this file with the new code.
+"""
+
+# Configuration
+vars: {
+  d2-config: {
+    layout-engine: tala
+    theme-id: 101
+  }
+}
+
+# Services
+services: Services\n(Debian Container) {
+  label.near: top-center
+  scheduler: Scheduler\n(Python)
+  fetcher: Report Retrieval Pipeline\n(Scrapy) {
+    spiders: Spiders
+    pipeline: Scraping Pipeline
+    ai: AI Pipeline\n(Text Extraction, Tagging,\nSummarization)
+    pipeline <-> ai
+  }
+  scheduler -> fetcher.spiders: Triggers Report\nRetrieval
+}
+
+# External Components
+llm: Third-Party\nLLM API {}
+eaw: External\nAudit Websites {}
+
+# External Component Connections
+
+services.fetcher.ai -> llm: HTTPS POST\nReport Text & Analysis Prompt
+llm -> services.fetcher.ai: JSON Response\nTags & Summary
+services.fetcher.spiders -> eaw: HTTPS GET
+eaw -> services.fetcher.pipeline: Download PDF Reports

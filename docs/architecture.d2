@@ -14,7 +14,6 @@ vars: {
 }
 
 app: Application\n(Kubernetes Pod) {
-
   # Web Application
   client: Web Client-Side\n(Node.js Container) {
     frontend: Web Front-End (React.js)
@@ -23,7 +22,6 @@ app: Application\n(Kubernetes Pod) {
   }
   server: Web Server-Side\n(Python Container) {
     api: REST API (Flask)
-    auth: User Authentication\nand Management
   }
   client.webserver <-> server.api: Proxy
   client.frontend <-> server.api: REST API\nJSON Requests and Responses
@@ -33,13 +31,13 @@ app: Application\n(Kubernetes Pod) {
     scheduler: Scheduler
     fetcher: Report Retrieval Pipeline\n(Scrapy) {
       spiders: Spiders
-      pipeline: Pipeline
+      pipeline: Scraping Pipeline
       ai: AI Pipeline\n(Text Extraction, Tagging,\nSummarization)
-      pipeline<->ai
+      pipeline <-> ai
     }
     scheduler -> fetcher.spiders: Triggers Report\nRetrieval
   }
-  server.auth <-> db.u: User Credentials\nAccount Details
+  server.api <-> db.u: User Credentials\nAccount Details
   services.fetcher.pipeline -> db.as: Validated Tags\n& Summaries
   services.scheduler <- db.s: Get schedule
 
@@ -52,14 +50,13 @@ app: Application\n(Kubernetes Pod) {
     f: Fetches
     settings: Settings
   }
-  server.auth <-> db.u: Login\nSession Validation
+  server.api <-> db.u: Login\nSession Validation
   server.api <-> db.s: User Updates\nScheduled Reports
   server.api <-> db.as: Report Queries\nResults
   server.api <-> db.settings: Update and\nRetrieve Settings
   services.fetcher.pipeline -> db.f: Report Metadata\nProcessing Status
   services.fetcher.ai <- db.at: Retrieve tags
 }
-
 
 # External Components
 llm: Third-Party\nLLM API {}

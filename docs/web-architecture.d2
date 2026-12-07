@@ -1,0 +1,28 @@
+"""
+To edit and render this diagram, go to https://play.d2lang.com/
+and copy/paste this file into the editor.
+
+When done editing, copy from the d2 editor and update this file with the new code.
+"""
+
+# Configuration
+vars: {
+  d2-config: {
+    layout-engine: tala
+    theme-id: 101
+  }
+}
+
+# Web Application
+client: Web Client-Side\n(Node.js Container) {
+  label.near: top-center
+  frontend: Web Front-End (React.js)
+  webserver: Nginx Server
+  frontend -> webserver: Served by
+}
+server: Web Server-Side\n(Python Container) {
+  label.near: top-center
+  api: REST API (Flask)
+}
+client.webserver <-> server.api: Proxy
+client.frontend <-> server.api: REST API\nJSON Requests and Responses
