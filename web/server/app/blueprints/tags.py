@@ -1,6 +1,7 @@
-"""Tag routes: the `/tags` index and per-tag report lists.
+"""Tag routes: the `/tags` index, per-tag report lists, and the tag trend.
 
-Transport only — the SQL and slug rules live in `services/tags/tags.py`.
+Transport only — the SQL and slug rules live in `services/tags/tags.py`, and
+the trend bucket arithmetic lives in `services/audits/audits.py`.
 """
 
 from urllib.parse import unquote
@@ -10,10 +11,20 @@ from flask import Blueprint, request
 
 import routing
 from auth import login_required
+from services import audit_filters
 from services.audits import audits as audit_service
 from services.tags import tags as tag_service
 
 bp = Blueprint("tags", __name__)
+
+#: Default and maximum number of tag series the trend endpoint returns.
+#:
+#: The maximum is 10 because the client's categorical palette
+#: (`content/tagTrend.ts::TAG_SERIES_COLORS`) has exactly 10 distinguishable
+#: entries; beyond that the legend starts reusing colors and two different tags
+#: would draw in the same hue. Raising this needs a bigger palette first.
+DEFAULT_TREND_LIMIT = 8
+MAX_TREND_LIMIT = 10
 
 
 @bp.route("/tags", methods=["GET"])
@@ -31,6 +42,54 @@ def get_tag_index():
         return routing.error_response(
             "INTERNAL_SERVER_ERROR",
             "Unable to retrieve tags.",
+            500,
+        )
+
+
+@bp.route("/tags/over-time", methods=["GET"])
+@login_required
+def get_tags_over_time():
+    """Reports per tag for each bucket in a date range.
+
+    Backs the homepage "Tag trends" chart. Buckets are keyed on `audit_date`
+    (the report's own publication date) so the series follows report timelines,
+    matching `GET /audits/risk-over-time`.
+
+    Only the `limit` most-used tags in the range are returned as series, ranked
+    by their whole-range totals; the ranking is echoed so the client can label
+    and colour the lines in a stable order.
+    """
+    try:
+        start, end, interval, buckets = audit_service.parse_range(
+            request.args, audit_service.TAG_TREND_INTERVALS
+        )
+    except ValueError as invalid:
+        return routing.error_response("INVALID_DATE_RANGE", str(invalid), 400)
+
+    try:
+        limit = int(request.args.get("limit", DEFAULT_TREND_LIMIT))
+    except ValueError:
+        return routing.error_response(
+            "INVALID_LIMIT",
+            f"limit must be an integer between 1 and {MAX_TREND_LIMIT}",
+            400,
+        )
+
+    if not 1 <= limit <= MAX_TREND_LIMIT:
+        return routing.error_response(
+            "INVALID_LIMIT",
+            f"limit must be an integer between 1 and {MAX_TREND_LIMIT}",
+            400,
+        )
+
+    try:
+        return audit_service.tag_over_time(
+            interval, start, end, buckets, limit
+        ), 200
+    except pymysql.MySQLError:
+        return routing.error_response(
+            "INTERNAL_SERVER_ERROR",
+            "Unable to aggregate tag trends.",
             500,
         )
 
@@ -65,6 +124,14 @@ def get_tag_audits(tag):
     # A bad `sort`/`order` falls back to the default instead of a 400: the page
     # still has valid content, and the response echoes what was applied so the
     # client can correct its header state.
+    #
+    # A bad *filter* is a 400, because falling back would show unfiltered rows
+    # under a filter panel the user believes is active.
+    try:
+        filters = audit_filters.from_args(request.args)
+    except ValueError as invalid:
+        return routing.error_response("INVALID_FILTER", str(invalid), 400)
+
     try:
         resolved, rows, total_items, tags_by_audit, applied = tag_service.audit_page(
             tag,
@@ -72,6 +139,7 @@ def get_tag_audits(tag):
             (page - 1) * limit,
             sort=request.args.get("sort"),
             order=request.args.get("order"),
+            filters=filters,
         )
     except pymysql.MySQLError:
         return routing.error_response(

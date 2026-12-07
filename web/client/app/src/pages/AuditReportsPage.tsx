@@ -2,21 +2,23 @@ import { useEffect, useState } from 'react';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
-import type { GridPaginationModel } from '@mui/x-data-grid';
+import type { GridFilterModel, GridPaginationModel } from '@mui/x-data-grid';
+import { Link as RouterLink } from 'react-router-dom';
 import { fetchRecentAudits, RecentAuditsApiError, type RecentAuditsResponse } from '../api/recentAudits';
+import { filterKey } from '../api/auditFilters';
 import { useAuth } from '../auth/AuthContext';
 import Container from '@mui/material/Container';
 import Typography from '@mui/material/Typography';
 import AssessmentOutlinedIcon from '@mui/icons-material/AssessmentOutlined';
 import ErrorOutlineOutlinedIcon from '@mui/icons-material/ErrorOutlineOutlined';
 import HistoryOutlinedIcon from '@mui/icons-material/HistoryOutlined';
+import TuneOutlinedIcon from '@mui/icons-material/TuneOutlined';
 import FeatureCard from '../components/FeatureCard';
 import FeatureGrid from '../components/FeatureGrid';
 import PageSection from '../components/PageSection';
 import RecentReportsTable from '../components/RecentReportsTable';
-import ScanFrequencyForm from '../components/ScanFrequencyForm';
-import ScheduleTable from '../components/ScheduleTable';
 import SectionPanel from '../components/SectionPanel';
+import { ROUTES } from '../routes';
 
 const features = [
   {
@@ -31,15 +33,18 @@ const features = [
     description:
       'Each report shows its risk level — informational, low, medium, high, or critical.',
   },
+  // Describes a column that actually exists in the table below. The old card
+  // advertised a per-report "scan status", which this grid never rendered —
+  // that status belongs to a schedule, not a report, and now lives on /sources.
   {
     icon: <AssessmentOutlinedIcon color="primary" fontSize="large" aria-hidden="true" />,
-    title: 'Scan status',
+    title: 'Source & date',
     description:
-      'See whether a report is pending, running, completed, or failed to scan.',
+      'Every row links back to the publishing source and shows when the report was published.',
   },
 ];
 
-/** Audit reports: scan scheduling and recent records from the authenticated API. */
+/** Audit reports: recent records from the authenticated API. */
 export default function AuditReportsPage() {
   const { user } = useAuth();
 
@@ -66,11 +71,20 @@ export default function AuditReportsPage() {
           ))}
         </FeatureGrid>
 
-        <ScanFrequencyForm />
-
-        {/* Sits directly below the add form: what you just saved, and what the
-            worker is currently watching, in one place. */}
-        <ScheduleTable sx={{ mt: 3 }} />
+        {/*
+          Source management lives on its own page: this page is about reading
+          reports, and an add-source form at the top pushed the table below the
+          fold for the far more common task.
+        */}
+        <Button
+          component={RouterLink}
+          to={ROUTES.auditSources}
+          variant="outlined"
+          startIcon={<TuneOutlinedIcon />}
+          sx={{ mt: 3 }}
+        >
+          Manage sources &amp; schedules
+        </Button>
 
         <RecentReportsSection key={user?.username ?? 'anonymous'} />
       </PageSection>
@@ -82,17 +96,22 @@ type LoadResult =
   | { requestKey: string; data: RecentAuditsResponse; error?: never }
   | { requestKey: string; error: RecentAuditsApiError; data?: never };
 
+/** No filters. A module constant so the empty model keeps a stable identity. */
+const NO_FILTERS: GridFilterModel = { items: [] };
+
 function RecentReportsSection() {
   const { signOut } = useAuth();
   const [paginationModel, setPaginationModel] = useState<GridPaginationModel>({
     page: 0,
     pageSize: 20,
   });
+  const [filterModel, setFilterModel] = useState<GridFilterModel>(NO_FILTERS);
   const [rowCount, setRowCount] = useState(0);
   const [requestVersion, setRequestVersion] = useState(0);
   const [result, setResult] = useState<LoadResult | null>(null);
   const { page, pageSize } = paginationModel;
-  const requestKey = `${page}:${pageSize}:${requestVersion}`;
+  const filters = filterKey(filterModel);
+  const requestKey = `${page}:${pageSize}:${filters}:${requestVersion}`;
   const currentResult = result?.requestKey === requestKey ? result : null;
   const loading = currentResult === null;
   const error = currentResult?.error;
@@ -100,7 +119,10 @@ function RecentReportsSection() {
   useEffect(() => {
     const controller = new AbortController();
     let ignore = false;
-    fetchRecentAudits({ page: page + 1, limit: pageSize }, { signal: controller.signal })
+    fetchRecentAudits(
+      { page: page + 1, limit: pageSize, filterModel },
+      { signal: controller.signal },
+    )
       .then((data) => {
         if (ignore) return;
         setRowCount(data.pagination.total_items);
@@ -121,13 +143,20 @@ function RecentReportsSection() {
       ignore = true;
       controller.abort();
     };
-  }, [page, pageSize, requestKey]);
+  }, [page, pageSize, requestKey, filterModel]);
 
   function changePage(next: GridPaginationModel) {
     const nextPage = next.pageSize === pageSize ? next.page : 0;
     if (page === nextPage && pageSize === next.pageSize) return;
     setPaginationModel({ page: nextPage, pageSize: next.pageSize });
     // Returning quickly to an earlier page is still a new request.
+    setRequestVersion((value) => value + 1);
+  }
+
+  /** A new filter always starts at the first page of the new result set. */
+  function changeFilter(next: GridFilterModel) {
+    setFilterModel(next.items.length > 0 ? next : NO_FILTERS);
+    setPaginationModel({ page: 0, pageSize });
     setRequestVersion((value) => value + 1);
   }
 
@@ -160,6 +189,8 @@ function RecentReportsSection() {
           loading={loading}
           paginationModel={paginationModel}
           onPaginationModelChange={changePage}
+          filterModel={filterModel}
+          onFilterModelChange={changeFilter}
         />
       )}
     </SectionPanel>

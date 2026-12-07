@@ -1,10 +1,13 @@
 /**
- * Client for `GET /schedules` and `DELETE /schedules/<id>`.
+ * Client for `GET /schedules`, `PATCH /schedules/<id>` and
+ * `DELETE /schedules/<id>`.
  *
  * The response is validated field by field rather than cast, matching the other
  * API clients in this folder: an unexpected shape raises a `SourceApiError`
  * with a user-facing message instead of letting a bad row reach the table.
  */
+
+import type { ScanFrequency } from '../content/frequencies'
 
 export type ScanStatus = 'ACTIVE' | 'UNSUPPORTED' | 'DISABLED'
 export type RunStatus = 'SUCCESS' | 'ERROR' | null
@@ -191,6 +194,82 @@ export async function fetchSchedules(
   }
 
   return body.data
+}
+
+/**
+ * Changes one schedule's scan frequency.
+ *
+ * Only the frequency is mutable; the source URL identifies the schedule, so
+ * moving it is a remove-and-re-add. Resolves with the updated row (the server
+ * returns the whole record) so the table can replace it without a reload.
+ *
+ * Administrator only. A `403` means the session is not an admin, and is
+ * surfaced as "only an administrator can change a schedule".
+ */
+export async function updateSchedule(
+  scheduleId: number,
+  scanFrequency: ScanFrequency,
+  { fetcher = fetch, timeoutMs = 15_000, signal }: RequestOptions = {},
+): Promise<Schedule> {
+  if (!Number.isSafeInteger(scheduleId) || scheduleId < 1) {
+    throw new ScheduleApiError('Invalid schedule.', { code: 'INVALID_SCHEDULE' })
+  }
+
+  const effective = requestSignal(signal, timeoutMs)
+  let response: Response
+
+  try {
+    response = await fetcher(`/api/schedules/${scheduleId}`, {
+      method: 'PATCH',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ scan_frequency: scanFrequency }),
+      signal: effective,
+    })
+  } catch {
+    const message = effective.aborted
+      ? 'Updating the schedule timed out.'
+      : 'Could not reach the schedule service.'
+    throw new ScheduleApiError(message, { code: 'NETWORK_ERROR' })
+  }
+
+  let body: unknown
+  try {
+    body = await response.json()
+  } catch {
+    body = null
+  }
+
+  if (!response.ok) {
+    const details = errorDetails(body)
+    const fallback = response.status === 403
+      ? 'Only an administrator can change a schedule.'
+      : response.status === 404
+        ? 'That schedule no longer exists.'
+        : response.status === 401
+          ? 'Your session has expired. Please sign in again.'
+          : 'The schedule could not be updated.'
+    throw new ScheduleApiError(details.message ?? fallback, {
+      status: response.status,
+      code: details.code,
+    })
+  }
+
+  // The server returns the same `{ data: [row] }` envelope as the list so the
+  // client can reuse the one validator.
+  if (
+    !isRecord(body)
+    || !Array.isArray(body.data)
+    || body.data.length !== 1
+    || !isSchedule(body.data[0])
+  ) {
+    throw new ScheduleApiError(
+      'The server returned an unexpected schedule.',
+      { status: response.status, code: 'UNEXPECTED_RESPONSE' },
+    )
+  }
+
+  return body.data[0]
 }
 
 /**

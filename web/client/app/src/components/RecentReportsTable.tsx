@@ -1,6 +1,7 @@
 import Box from '@mui/material/Box';
 import {
   DataGrid,
+  type GridFilterModel,
   type GridPaginationModel,
   type GridSortModel,
 } from '@mui/x-data-grid';
@@ -31,6 +32,16 @@ interface RecentReportsTableProps {
    */
   sortModel?: GridSortModel;
   onSortModelChange?: (model: GridSortModel) => void;
+  /**
+   * Server-side filtering. Omit both props to hide the filter controls.
+   *
+   * Same reason as sorting: the grid holds one page, so filtering locally would
+   * search 20 rows and then report the server's totals for all of them. When a
+   * handler is supplied the model is sent to the API, and `rowCount` describes
+   * the filtered set.
+   */
+  filterModel?: GridFilterModel;
+  onFilterModelChange?: (model: GridFilterModel) => void;
 }
 
 /** Read-only report table. Loading records is the caller's responsibility. */
@@ -42,8 +53,11 @@ export default function RecentReportsTable({
   onPaginationModelChange,
   sortModel,
   onSortModelChange,
+  filterModel,
+  onFilterModelChange,
 }: RecentReportsTableProps) {
   const sortable = onSortModelChange !== undefined;
+  const filterable = onFilterModelChange !== undefined;
   return (
     <Box sx={{ height: 420, width: '100%', minWidth: 0 }}>
       <DataGrid<RecentAuditRecord>
@@ -58,6 +72,13 @@ export default function RecentReportsTable({
         disableColumnSorting={!sortable}
         sortModel={sortable ? (sortModel ?? []) : undefined}
         onSortModelChange={sortable ? onSortModelChange : undefined}
+        // Filtering follows the same rule. `disableColumnFilter` (rather
+        // than an empty operator list) keeps the toolbar's filter button and
+        // the column menus from offering a control the API cannot honour.
+        filterMode={filterable ? 'server' : 'client'}
+        disableColumnFilter={!filterable}
+        filterModel={filterable ? (filterModel ?? { items: [] }) : undefined}
+        onFilterModelChange={filterable ? onFilterModelChange : undefined}
         disableColumnMenu
         paginationMode="server"
         paginationModel={paginationModel}
@@ -72,6 +93,7 @@ export default function RecentReportsTable({
             'aria-label': 'Loading recent reports',
           },
         }}
+        showToolbar
         pageSizeOptions={[10, 20, 50]}
         localeText={{ noRowsLabel: 'No audit records to display.' }}
         sx={{

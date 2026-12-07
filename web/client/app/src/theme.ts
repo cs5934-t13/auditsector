@@ -9,6 +9,16 @@ import {
 const PRIMARY_MAIN = '#0B4F6C';
 
 /**
+ * Series color for the "reports published" chart.
+ *
+ * The scan chart uses `LINK_ACCENT`; the two charts sit in the same column and
+ * show different measures, so they must not share a hue — that would suggest
+ * one series. This is the brand ink, distinct from the accent without adding a
+ * new color to the palette.
+ */
+export const PRIMARY_CHART_COLOR = PRIMARY_MAIN;
+
+/**
  * Accent used for interactive text (links) and for the nav hover state.
  */
 export const LINK_ACCENT = '#9A3A00';

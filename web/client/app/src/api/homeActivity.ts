@@ -9,9 +9,10 @@ import { RISK_LEVELS, type RiskCounts } from '../utils/risk.ts';
  *
  * - `fetchRiskOverTime` → `GET /api/audits/risk-over-time`
  * - `fetchScanActivity` → `GET /api/audits/scan-activity`
+ * - `fetchPublishedOverTime` → `GET /api/audits/published-over-time`
  *
- * Buckets are keyed on `audit_date` for risk (the report's own timeline) and on
- * `created_at` for scans (when the fetcher inserted the record).
+ * Buckets are keyed on `audit_date` for risk and published (the report's own
+ * timeline) and on `created_at` for scans (when the fetcher inserted the row).
  */
 
 /** One bucket of the risk chart, chart-ready. */
@@ -36,7 +37,11 @@ export interface ScanActivityPoint {
   scans: number;
 }
 
-export type ActivityInterval = 'DAY' | 'WEEK' | 'MONTH';
+/**
+ * Bucket size. `YEAR` is only accepted by `/audits/published-over-time`; the
+ * risk and scan endpoints reject it with `INVALID_DATE_RANGE`.
+ */
+export type ActivityInterval = 'DAY' | 'WEEK' | 'MONTH' | 'YEAR';
 
 export interface ActivityRange {
   /** First day included, `YYYY-MM-DD`. Omit for the server default range. */
@@ -256,4 +261,23 @@ export function fetchScanActivity(
   options: RequestOptions = {},
 ): Promise<ScanActivityPoint[]> {
   return fetchActivity('/api/audits/scan-activity', 'scan activity', parseScanPoint, range, options);
+}
+
+/**
+ * Reports **published** per bucket, oldest first.
+ *
+ * The same wire shape as `fetchScanActivity`, but bucketed on the reports' own
+ * publication date rather than when they were scanned.
+ */
+export function fetchPublishedOverTime(
+  range: ActivityRange = {},
+  options: RequestOptions = {},
+): Promise<ScanActivityPoint[]> {
+  return fetchActivity(
+    '/api/audits/published-over-time',
+    'published reports over time',
+    parseScanPoint,
+    range,
+    options,
+  );
 }

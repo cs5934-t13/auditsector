@@ -18,10 +18,13 @@ def _utcnow():
 
 
 def _record_downloads(spider, files):
-    """Record a `DOWNLOADED` receipt for each file, keeping any `PROCESSED` row.
+    """Record a `DOWNLOADED` receipt for each file, keeping any settled row.
 
     Done in one transaction for the batch: these rows only exist to make the
     next run resumable, so they are worth one round trip, not one per file.
+
+    A `FAILED` row must stay `FAILED` — otherwise re-downloading the file would
+    quietly reset a permanent failure and re-queue it for processing forever.
     """
     if not files:
         return
@@ -33,6 +36,10 @@ def _record_downloads(spider, files):
                 ON DUPLICATE KEY UPDATE status=status""",
                 [(spider.name, file["url"]) for file in files],
             )
+            # pymysql's `with conn` closes the connection; it does NOT commit.
+            # Without this the receipts were silently discarded, so a killed
+            # crawl had nothing to resume from.
+            conn.commit()
         # No `record_download` here: `PdfPipeline.file_downloaded` already counted
         # each file as it landed. This call only writes the receipts that make
         # the next run resumable.
@@ -44,6 +51,39 @@ def _record_downloads(spider, files):
 #: Longest list of failed URLs written to the log, so one broken source cannot
 #: bury the rest of the run's output.
 MAX_LOGGED_FAILURES = 5
+
+
+def _record_failure(spider, url, error):
+    """Records a terminal per-file failure so the file is never retried.
+
+    `FAILED` is treated like `PROCESSED` by `new_files()`: the URL is dropped
+    from future runs. That is only correct for *permanent* failures — an
+    unreadable PDF does not become readable — and those are exactly the ones
+    raised by `process_audit`, which does local file parsing and model calls
+    rather than network I/O.
+
+    Best-effort: if the receipt cannot be written, the file is simply retried
+    next run, which is the old behaviour and not worth failing a crawl over.
+    """
+    try:
+        with connect_db() as conn, conn.cursor() as cur:
+            cur.execute(
+                """INSERT INTO fetches (spider_id, fetch_url, status)
+                VALUES (%s, %s, 'FAILED')
+                ON DUPLICATE KEY UPDATE status='FAILED'""",
+                (spider.name, url),
+            )
+            # Explicit: `with conn` closes rather than commits, so a missing
+            # commit left no receipt and the file was retried forever.
+            conn.commit()
+        # Keep the reason where an operator can find it, not only in the log.
+        logger.info("Recorded permanent failure for %s: %s", url, error)
+    except Exception:  # pylint: disable=broad-except
+        logger.warning(
+            "Could not record the failure for %s; it will be retried next run",
+            url,
+            exc_info=True,
+        )
 
 
 def _report_missing_downloads(item, files):
@@ -125,7 +165,6 @@ class SummarizeTagPipeline:
             )
             return item
         store = Path(self.crawler.settings["FILES_STORE"])
-
         # Every file in the item is on disk at this point: FilesPipeline runs
         # first and fills `files` for the whole batch. Recording the receipts
         # now is what lets a killed crawl resume instead of re-downloading.
@@ -133,7 +172,9 @@ class SummarizeTagPipeline:
 
         processed_count = 0
         for file in files:
-            # Already-committed reports are skipped even if the item is retried.
+            # Already-settled reports are skipped even if the item is retried.
+            # `FAILED` is settled too: re-processing a PDF that has no
+            # extractable text can never succeed, and it costs two AI calls.
             with connect_db() as conn, conn.cursor() as cur:
                 cur.execute(
                     "SELECT status FROM fetches "
@@ -141,9 +182,27 @@ class SummarizeTagPipeline:
                     (spider.name, file["url"]),
                 )
                 existing = cur.fetchone()
-                if existing and existing["status"] == "PROCESSED":
+                if existing and existing["status"] in ("PROCESSED", "FAILED"):
                     continue
-            processed = process_audit(store / file["path"], audit_url=file["url"])
+
+            try:
+                processed = process_audit(store / file["path"], audit_url=file["url"])
+            except Exception as error:  # pylint: disable=broad-except
+                # A per-file failure is recorded once and then skipped forever,
+                # instead of being retried on every crawl. The PDF is unreadable
+                # or unparseable; nothing will change between runs, and each
+                # retry costs a download plus two AI calls.
+                #
+                # The run is *not* failed: one bad file among hundreds should not
+                # mark the source as broken. The receipt carries the reason so it
+                # is diagnosable, and the file is counted as skipped.
+                logger.warning(
+                    "Skipping permanently unprocessable file %s: %s",
+                    file["url"],
+                    error,
+                )
+                _record_failure(spider, file["url"], error)
+                continue
             audit = Audit(
                 schedule_id=spider.schedule_id,
                 muni=spider.name,
@@ -169,6 +228,10 @@ class SummarizeTagPipeline:
                     dict.fromkeys(tags[tag["tag"]] for tag in processed["tags"])
                 )
                 try:
+                    # Idempotent on `audit_url` (UNIQUE): if a receipt was lost
+                    # or a previous run was killed after commit, the report is
+                    # updated instead of inserted a second time. The audit_id
+                    # stays stable, so existing tag links keep pointing at it.
                     cur.execute(
                         """INSERT INTO audit_headers
                         (audit_id, schedule_id, title, muni, audit_url, audit_date,
@@ -176,10 +239,34 @@ class SummarizeTagPipeline:
                         VALUES (%(audit_id)s, %(schedule_id)s, %(title)s, %(muni)s,
                          %(audit_url)s, %(audit_date)s, %(risk_level)s,
                          %(run_status)s, %(summary)s, UTC_TIMESTAMP())
+                        ON DUPLICATE KEY UPDATE
+                            title=VALUES(title),
+                            muni=VALUES(muni),
+                            audit_date=VALUES(audit_date),
+                            risk_level=VALUES(risk_level),
+                            run_status=VALUES(run_status),
+                            summary=VALUES(summary)
                         """,
                         audit.insert_audit_dict(),
                     )
                     if audit.tags:
+                        # `audit_id` here is the row that actually exists: on a
+                        # duplicate, MySQL kept the original id and our generated
+                        # one was discarded. Re-read it so the tag links attach
+                        # to the right report.
+                        cur.execute(
+                            "SELECT audit_id FROM audit_headers WHERE audit_url=%s",
+                            (file["url"],),
+                        )
+                        row = cur.fetchone()
+                        if row and row["audit_id"] != audit.audit_id:
+                            audit.audit_id = row["audit_id"]
+                        # Re-processing must not double the tag links, and an
+                        # update may legitimately have dropped or added tags.
+                        cur.execute(
+                            "DELETE FROM audit_tags WHERE audit_id=%s",
+                            (audit.audit_id,),
+                        )
                         cur.executemany(
                             "INSERT INTO audit_tags (audit_id, tag_id) VALUES (%(audit_id)s, %(tag_id)s)",
                             audit.insert_tags_dict_list(),

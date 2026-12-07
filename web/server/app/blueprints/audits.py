@@ -8,6 +8,7 @@ from flask import Blueprint, request
 
 import routing
 from auth import login_required
+from services import audit_filters
 from services.audits import audits as audit_service
 
 bp = Blueprint("audits", __name__)
@@ -24,14 +25,24 @@ def _invalid_pagination():
 @bp.route("/audits/recent", methods=["GET"])
 @login_required
 def get_recent_audits():
-    """Newest reports, paginated by record creation time."""
+    """Newest reports, paginated by record creation time.
+
+    Accepts the grid's filter model as `filter_field`/`filter_operator`/
+    `filter_value` triplets, so the Data Grid can run in `filterMode="server"`
+    without ever holding the full table.
+    """
     try:
         page, limit = routing.read_pagination_args()
     except ValueError:
         return _invalid_pagination()
 
     try:
-        rows, total_items = audit_service.recent(page, limit)
+        filters = audit_filters.from_args(request.args)
+    except ValueError as invalid:
+        return routing.error_response("INVALID_FILTER", str(invalid), 400)
+
+    try:
+        rows, total_items = audit_service.recent(page, limit, filters=filters)
     except pymysql.MySQLError:
         return routing.error_response(
             "INTERNAL_SERVER_ERROR",
@@ -96,6 +107,40 @@ def get_scan_activity():
         return routing.error_response(
             "INTERNAL_SERVER_ERROR",
             "Unable to aggregate scan activity.",
+            500,
+        )
+
+    return {"data": data}, 200
+
+
+@bp.route("/audits/published-over-time", methods=["GET"])
+@login_required
+def get_published_over_time():
+    """Counts reports published per bucket in a date range.
+
+    Backs the homepage "Reports published over time" chart. Buckets are keyed on
+    `audit_date`, the report's own publication date, so this is the reports'
+    timeline rather than the scanner's. Its counterpart
+    `GET /audits/scan-activity` buckets on `created_at` instead.
+
+    The default range is the last 12 months, matching the other activity
+    endpoints. That window contains only reports actually published in it, so a
+    source whose back catalogue is older than a year shows few or no bars until
+    the caller widens `start_date`.
+    """
+    try:
+        start, end, interval, buckets = audit_service.parse_range(
+            request.args, audit_service.PUBLISHED_INTERVALS
+        )
+    except ValueError as invalid:
+        return routing.error_response("INVALID_DATE_RANGE", str(invalid), 400)
+
+    try:
+        data = audit_service.published_activity(interval, start, end, buckets)
+    except pymysql.MySQLError:
+        return routing.error_response(
+            "INTERNAL_SERVER_ERROR",
+            "Unable to aggregate published reports.",
             500,
         )
 

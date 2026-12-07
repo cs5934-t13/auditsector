@@ -155,3 +155,42 @@ test('a cancelled request does not claim success', async () => {
     fetcher: async (_path, { signal }) => { throw signal.reason },
   }), /cancelled.*could not be confirmed/)
 })
+
+
+for (const frequency of ['HOURLY', 'DAILY', 'WEEKLY', 'MONTHLY']) {
+  test(`explicit collection typing sends ${frequency} and requires its saved type`, async () => {
+    const saved = { ...source, scan_frequency: frequency, source_type: 'COLLECTION' }
+    const result = await createSource({ ...input, frequency, sourceType: 'COLLECTION' }, {
+      fetcher: async (path, options) => {
+        const url = new URL(path, 'http://localhost')
+        assert.equal(url.searchParams.get('type'), 'COLLECTION')
+        assert.equal(url.searchParams.get('frequency'), frequency)
+        assert.equal(url.searchParams.has('user'), false)
+        assert.equal(options.credentials, 'same-origin')
+        return json({ data: [saved] })
+      },
+    })
+    assert.deepEqual(result, saved)
+  })
+}
+
+for (const sourceType of ['SINGLE', '', 'PDF', null]) {
+  test(`does not submit unsupported source type ${JSON.stringify(sourceType)}`, async () => {
+    let called = false
+    await assert.rejects(createSource({ ...input, sourceType }, {
+      fetcher: async () => { called = true; return json({ data: [source] }) },
+    }), (error) => error instanceof SourceApiError
+      && error.code === (sourceType === 'SINGLE' ? 'UNSUPPORTED_SOURCE_TYPE' : 'INVALID_SOURCE_TYPE'))
+    assert.equal(called, false)
+  })
+}
+
+for (const sourceType of [undefined, 'SINGLE', 'unknown', null]) {
+  test(`a typed save does not claim confirmation for returned type ${JSON.stringify(sourceType)}`, async () => {
+    const saved = sourceType === undefined ? source : { ...source, source_type: sourceType }
+    await assert.rejects(createSource({ ...input, sourceType: 'COLLECTION' }, {
+      fetcher: async () => json({ data: [saved] }),
+    }), (error) => error.code === 'UNEXPECTED_RESPONSE'
+      && error.message.includes('may have been saved'))
+  })
+}

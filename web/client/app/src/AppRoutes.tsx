@@ -13,6 +13,7 @@ import { ROUTES } from './routes';
 // initial bundle this way.
 const HomePage = lazy(() => import('./pages/HomePage'));
 const AuditReportsPage = lazy(() => import('./pages/AuditReportsPage'));
+const AuditSourcesPage = lazy(() => import('./pages/AuditSourcesPage'));
 const AuditReportPage = lazy(() => import('./pages/AuditReportPage'));
 const TagsPage = lazy(() => import('./pages/TagsPage'));
 const TagPage = lazy(() => import('./pages/TagPage'));
@@ -118,6 +119,14 @@ export default function AppRoutes() {
             element={
               <RequireAuth>
                 <AuditReportPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path={ROUTES.auditSources}
+            element={
+              <RequireAuth>
+                <AuditSourcesPage />
               </RequireAuth>
             }
           />

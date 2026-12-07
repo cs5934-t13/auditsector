@@ -38,9 +38,19 @@ export const HOME_SIDEBAR: readonly HomeSidebarItem[] = [
     anchor: 'scan-activity',
   },
   {
+    label: 'Publishing activity',
+    description: 'When the reports themselves were published.',
+    anchor: 'published-activity',
+  },
+  {
     label: 'Risk levels',
     description: 'How report severity is trending over time.',
     anchor: 'risk-levels',
+  },
+  {
+    label: 'Tag trends',
+    description: 'How often each topic is tagged over time.',
+    anchor: 'tag-trends',
   },
   {
     label: 'Recent audits',
@@ -51,6 +61,11 @@ export const HOME_SIDEBAR: readonly HomeSidebarItem[] = [
     label: 'All audit reports',
     description: 'Browse, filter, and open the full report list.',
     path: ROUTES.auditReports,
+  },
+  {
+    label: 'Sources & schedules',
+    description: 'Add a source or change how often it is scanned.',
+    path: ROUTES.auditSources,
   },
   {
     label: 'Tags',

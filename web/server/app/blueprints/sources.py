@@ -1,5 +1,6 @@
 """Source/schedule routes."""
 
+import logging
 from urllib.parse import urlparse
 
 import pymysql
@@ -11,6 +12,11 @@ import supported_sources
 from auth import login_required
 
 bp = Blueprint("sources", __name__)
+
+#: Route-level logger. Flask's default handler prints it with the traceback, so
+#: a 500 in `podman logs web-server` explains itself instead of being a bare
+#: status line the operator has to reproduce.
+log = logging.getLogger(__name__)
 
 VALID_FREQUENCIES = {"HOURLY", "DAILY", "WEEKLY", "MONTHLY"}
 
@@ -82,6 +88,20 @@ def add_source():
             400,
         )
 
+    source_type = request.args.get("type")
+    if source_type is not None:
+        source_type = source_type.upper()
+        if source_type not in {"SINGLE", "COLLECTION"}:
+            return routing.error_response(
+                "INVALID_SOURCE_TYPE", "Type must be SINGLE or COLLECTION.", 400
+            )
+        if source_type == "SINGLE":
+            return routing.error_response(
+                "UNSUPPORTED_SOURCE_TYPE",
+                "Single-report sources cannot be scanned yet. Use a supported collection URL.",
+                400,
+            )
+
     if supported_sources.spider_for_url(source) is None:
         return _unsupported_source_response()
 
@@ -116,17 +136,20 @@ def add_source():
 
                 user_id = row["user_id"]
 
-                cur.execute(
-                    """
-                    INSERT INTO schedules (
-                        created_by,
-                        source_link,
-                        scan_frequency
+                if source_type is None:
+                    # Preserve untyped clients and pre-upgrade databases.
+                    cur.execute(
+                        """INSERT INTO schedules (created_by, source_link, scan_frequency)
+                           VALUES (%s, %s, %s);""",
+                        (user_id, source, frequency),
                     )
-                    VALUES (%s, %s, %s);
-                    """,
-                    (user_id, source, frequency),
-                )
+                else:
+                    cur.execute(
+                        """INSERT INTO schedules
+                           (created_by, source_link, scan_frequency, source_type)
+                           VALUES (%s, %s, %s, %s);""",
+                        (user_id, source, frequency, source_type),
+                    )
 
                 schedule_id = cur.lastrowid
                 conn.commit()
@@ -141,11 +164,33 @@ def add_source():
                     # Which scanner will collect it, so the client can confirm
                     # rather than re-deriving support from the URL.
                     "spider": supported_sources.spider_for_url(source),
+                    **({"source_type": source_type} if source_type is not None else {}),
                 }
             ]
         }, 201
 
+    except pymysql.err.IntegrityError as duplicate:
+        # `schedules.source_link` is UNIQUE, so re-adding a source is a
+        # conflict, not a server fault. Reporting 500 here told the user the
+        # database was unreachable when the truth was "already added".
+        if duplicate.args and duplicate.args[0] == 1062:
+            return routing.error_response(
+                "SOURCE_EXISTS",
+                "That source is already scheduled.",
+                409,
+            )
+        log.exception("Integrity error saving source %r for user %r", source, user)
+        return routing.error_response(
+            "INTERNAL_SERVER_ERROR",
+            "Unable to save the source.",
+            500,
+        )
+
     except pymysql.MySQLError:
+        # Log the real error. The response stays generic (it is user-facing),
+        # but without this the only trace was a `500` in the access log, which
+        # made a missing column look like a connectivity problem.
+        log.exception("Failed to save source %r for user %r", source, user)
         return routing.error_response(
             "INTERNAL_SERVER_ERROR",
             "Unable to connect to or update the database.",

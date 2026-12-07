@@ -14,6 +14,7 @@ import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import LaunchIcon from '@mui/icons-material/Launch';
 import { fetchAuditReport, AuditReportApiError, type AuditReport } from '../api/auditReport';
 import { useAuth } from '../auth/AuthContext';
+import AiGeneratedNote from '../components/AiGeneratedNote';
 import PageSection from '../components/PageSection';
 import Prose from '../components/Prose';
 import RiskLevelChip from '../components/RiskLevelChip';
@@ -128,17 +129,27 @@ function ReportBody({ report }: { report: AuditReport }) {
         spacing={1}
         useFlexGap
         flexWrap="wrap"
-        sx={{ mb: 3 }}
+        sx={{ mb: 1 }}
       >
         <RiskLevelChip level={report.riskLevel} size="medium" />
         <RunStatusChip status={status} size="medium" />
       </Stack>
 
+      {/* The badge above is a model's judgement, so it carries its own caveat. */}
+      <AiGeneratedNote sx={{ mb: 3 }}>
+        The risk level is assigned automatically from the report's text and may
+        be incorrect. Check the original document before acting on it.
+      </AiGeneratedNote>
+
       <Stack spacing={3}>
         <SectionPanel component="section" aria-labelledby="summary-heading">
-          <Typography id="summary-heading" variant="h5" component="h2" gutterBottom>
+          <Typography id="summary-heading" variant="h5" component="h2">
             Summary
           </Typography>
+          <AiGeneratedNote sx={{ mb: 2 }}>
+            This summary is generated automatically and may be inaccurate or
+            incomplete. It is not a substitute for the report itself.
+          </AiGeneratedNote>
           {report.summary ? (
             // `white-space: pre-line` keeps the paragraph breaks the summarizer
             // emits instead of collapsing a whole report into one block.
@@ -184,7 +195,13 @@ function ReportBody({ report }: { report: AuditReport }) {
             <DetailTerm>Tags</DetailTerm>
             <DetailValue>
               {report.tags.length > 0 ? (
-                <TagLinks tags={report.tags.map((tag) => tag.name)} />
+                <>
+                  <TagLinks tags={report.tags.map((tag) => tag.name)} />
+                  <AiGeneratedNote>
+                    Tags are assigned automatically and may not match the
+                    report's contents.
+                  </AiGeneratedNote>
+                </>
               ) : (
                 'No tags'
               )}

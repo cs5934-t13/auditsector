@@ -26,6 +26,11 @@ export function isNonnegativeInteger(value: unknown): value is number {
  *
  * `risk_level` is nullable, but a value that is present and unrecognised is a
  * contract violation: normalizing it to "Not rated" would hide the drift.
+ *
+ * `audit_url` must be a string when present. It is not required to be a valid
+ * absolute URL here — storage and validation of that belongs to the source
+ * form — but the column renders it as a link, so a non-string would be a
+ * contract violation rather than a row to skip.
  */
 export function isAuditRow(value: unknown): value is RecentAuditRecord {
   if (!isRecord(value)) return false;
@@ -41,6 +46,7 @@ export function isAuditRow(value: unknown): value is RecentAuditRecord {
     isStoredDateTime(value.audit_date) &&
     isStoredDateTime(value.created_at) &&
     (value.risk_level === null || normalizeRiskLevel(value.risk_level) !== null) &&
+    (value.audit_url === undefined || typeof value.audit_url === 'string') &&
     Array.isArray(value.tags) &&
     value.tags.every((tag) => typeof tag === 'string' && tag.trim().length > 0)
   );
