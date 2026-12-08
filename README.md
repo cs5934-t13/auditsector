@@ -164,3 +164,11 @@ add columns to an existing one.
 > shared port 5000 and cause the pod to report `Degraded`. Note that `--down`
 > only removes containers declared in `pod.yaml`; unmanaged ones survive and keep
 > the pod alive, so use `podman pod rm -f web` to clear them.
+>
+
+## AI Usage
+
+LLMs provided by Advanced Research Computing (arc.vt.edu) was used heavily in the generation of code for this app.
+In particular, the generation of test cases was largely done by the LLM. The models provided and used include 
+DeepSeek-V4.1-Flash and GLM-5.3. When deploying and testing the app, these models are also used to generate
+the summaries, tags, risk analysis for each audit report.
